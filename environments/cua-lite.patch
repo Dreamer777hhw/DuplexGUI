@@ -1,0 +1,122 @@
+diff --git a/lite/gym/envs/browsergym/main.py b/lite/gym/envs/browsergym/main.py
+index 9f87a1a..5668e0c 100644
+--- a/lite/gym/envs/browsergym/main.py
++++ b/lite/gym/envs/browsergym/main.py
+@@ -175,23 +175,34 @@ def _patch_lightweight_obs() -> None:
+ 
+         import numpy as np
+ 
+-        return {
+-            "chat_messages": tuple(copy.deepcopy(self.chat.messages)),
+-            "goal": _bgym_env._try_to_extract_legacy_goal(self.goal_object),
+-            "goal_object": tuple(copy.deepcopy(self.goal_object)),
+-            "open_pages_urls": tuple(p.url for p in self.context.pages),
+-            "open_pages_titles": tuple(p.title() for p in self.context.pages),
+-            "active_page_index": np.asarray([self.context.pages.index(self.page)]),
+-            "url": self.page.url,
+-            "screenshot": _bgym_env.extract_screenshot(self.page),
+-            "dom_object": {},
+-            "axtree_object": {},
+-            "extra_element_properties": {},
+-            "focused_element_bid": None,
+-            "last_action": self.last_action,
+-            "last_action_error": self.last_action_error,
+-            "elapsed_time": np.asarray([_time.time() - self.start_time]),
+-        }
++        from playwright.sync_api import Error as PlaywrightError
++
++        # A click can commit a navigation while cheap page metadata is read.
++        # Retry only observation extraction: the GUI action has already run.
++        for attempt in range(3):
++            try:
++                return {
++                    "chat_messages": tuple(copy.deepcopy(self.chat.messages)),
++                    "goal": _bgym_env._try_to_extract_legacy_goal(self.goal_object),
++                    "goal_object": tuple(copy.deepcopy(self.goal_object)),
++                    "open_pages_urls": tuple(p.url for p in self.context.pages),
++                    "open_pages_titles": tuple(p.title() for p in self.context.pages),
++                    "active_page_index": np.asarray([self.context.pages.index(self.page)]),
++                    "url": self.page.url,
++                    "screenshot": _bgym_env.extract_screenshot(self.page),
++                    "dom_object": {},
++                    "axtree_object": {},
++                    "extra_element_properties": {},
++                    "focused_element_bid": None,
++                    "last_action": self.last_action,
++                    "last_action_error": self.last_action_error,
++                    "elapsed_time": np.asarray([_time.time() - self.start_time]),
++                }
++            except PlaywrightError as exc:
++                if "Execution context was destroyed" not in str(exc) or attempt == 2:
++                    raise
++                logger.warning("Retrying BrowserGym observation after navigation: %s", exc)
++                self._wait_dom_loaded()
+ 
+     _get_obs._lite_patched = True
+     _bgym_env.BrowserEnv._get_obs = _get_obs
+@@ -1403,7 +1414,7 @@ class BrowserGymEnv(LiteBaseEnv):
+         current_result_call_ids: set[str] = set()
+         # Did this step actually invoke the BrowserGym backend? Only an EXECUTED
+         # action's None result signals a dead backend (L2). A no-op step
+-        # (wait/screenshot/cursor_position/unknown) never calls the backend, so
++        # (cursor_position/unknown) never calls the backend, so
+         # its `last_obs is None` must NOT count toward the dead-backend counter.
+         bgym_action_attempted = False
+         executed_actions: list[LiteExecutedAction] = []
+@@ -1412,8 +1423,8 @@ class BrowserGymEnv(LiteBaseEnv):
+         # One frame PER EXECUTED ACTION, in action order. BrowserGym captures the
+         # page inside its own ``env.step``, so each executed action already owns a
+         # distinct frame in the obs it returned -- this loop just stops discarding
+-        # every frame but the last. ``wait``/``screenshot``/``cursor_position``
+-        # never reach the backend and so own no obs; they re-render the current
++        # every frame but the last. ``cursor_position`` does not reach the
++        # backend and owns no obs; it re-renders the current
+         # BrowserGym obs cache so their frame has the same screenshot pixel space
+         # as reset/step. Runtime-rejected slots keep the old live-env framing
+         # behavior, but render that same current obs instead of a raw Playwright
+@@ -1575,7 +1586,7 @@ class BrowserGymEnv(LiteBaseEnv):
+                 if result_call_id:
+                     current_result_call_ids.add(result_call_id)
+                 executed_actions.append({"call": code})
+-            elif name in ("wait", "screenshot", "cursor_position"):
++            elif name == "cursor_position":
+                 # No bgym code, so no obs -- but these DID execute and owe a
+                 # frame. Render the current BrowserGym obs cache, not
+                 # Playwright's native page screenshot: MiniWoB's BrowserGym
+@@ -1584,7 +1595,7 @@ class BrowserGymEnv(LiteBaseEnv):
+                 await record_current_frame()
+                 if result_call_id:
+                     current_result_call_ids.add(result_call_id)
+-            elif name not in ("wait", "screenshot", "cursor_position"):
++            else:
+                 if result_call_id:
+                     feedback_fn = (
+                         current_feedback
+@@ -1616,7 +1627,7 @@ class BrowserGymEnv(LiteBaseEnv):
+                 self._consecutive_failed_steps += 1   # executed an action, got no obs → backend down
+             else:
+                 self._consecutive_failed_steps = 0     # got a real obs → backend alive
+-        # else: a no-op step (wait/screenshot/cursor/unknown) is NEUTRAL — it
++        # else: a step that did not call the backend is NEUTRAL — it
+         # neither proves the backend dead nor alive, so the counter is unchanged.
+         _pool_unreachable = _ff > 0 and self._consecutive_failed_steps >= _ff
+ 
+@@ -2120,10 +2131,15 @@ class BrowserGymEnv(LiteBaseEnv):
+             return "go_back()"
+ 
+         if name == "wait":
+-            coerce_model_duration(args.get("duration", 1.0), action_name="wait")
+-            return None  # no bgym code; the loop frames it directly
++            duration = coerce_model_duration(args.get("duration", 1.0), action_name="wait")
++            # BrowserGym owns both the delay and the fresh observation. Keeping
++            # this on its step path also preserves screenshot scaling.
++            return f"noop({duration * 1000})"
++
++        if name == "screenshot":
++            return "noop(0)"
+ 
+-        if name in ("screenshot", "cursor_position"):
++        if name == "cursor_position":
+             return None  # no bgym code; the loop frames it directly
+ 
+         logger.warning("Unknown action: %s(%s), skipping", name, args)

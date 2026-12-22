@@ -1,0 +1,1321 @@
+--- a/android_world/agents/seeact_v.py
++++ b/android_world/agents/seeact_v.py
+@@ -14,6 +14,7 @@
+ 
+ """A Multimodal Autonomous Agent for Android (M3A)."""
+ import os
++import copy
+ import re
+ import io
+ import time
+@@ -1331,9 +1332,13 @@
+         self.wait_after_action_seconds = wait_after_action_seconds
+         self.model_name = model_name
+         self.client = OpenAI(
+-            api_key=model_api_key,
++            api_key=(os.environ["OPENAI_API_KEY"]
++                     if os.environ.get("DUPLEXBENCH_EXTERNAL_MODEL_API") == "1"
++                     else model_api_key),
+             base_url=model_base_url,
+             default_headers=extra_headers,
++            **({"max_retries": int(os.environ.get("DUPLEXBENCH_API_MAX_RETRIES", "0"))}
++               if os.environ.get("DUPLEXBENCH_EXTERNAL_MODEL_API") == "1" else {}),
+         )
+ 
+         # Used for self-deployed model (Not Used)
+@@ -1483,6 +1488,14 @@
+             parsed = qwen3vl_action_transform(action_name, args, width, height)
+             print(parsed)
+         except Exception as e:
++            if os.environ.get("DUPLEXBENCH_TASK_SWITCH") == "1":
++                error = f"Tool rejected: {e}. Correct the arguments and try again."
++                self.step_his += error + "; "
++                return base_agent.AgentInteractionResult(False, {
++                    "response": response, "step_history": self.step_his,
++                    "parsed": {"action_type": "joint_protocol_error"},
++                    "summary": error,
++                })
+             return base_agent.AgentInteractionResult(
+                 True,
+                 {
+@@ -1519,9 +1532,21 @@
+             act = json_action.JSONAction(**parsed)
+             self.env.execute_action(act)
+             time.sleep(self.wait_after_action_seconds)
+-        except Exception:
+-            # continue
+-            print("Failed to execute action:", parsed)
++        except Exception as e:
++            # An action that did not reach the device is not a completed
++            # agent step.  Returning a terminal failed interaction prevents
++            # the next model turn from reasoning over a false screen state.
++            print("Failed to execute action:", parsed, e)
++            return base_agent.AgentInteractionResult(
++                True,
++                {
++                    "summary": f"Action execution failed: {e}",
++                    "response": response,
++                    "step_history": self.step_his,
++                    "parsed": parsed,
++                    "action_execution_failed": True,
++                },
++            )
+ 
+         if parsed.get("action_type") == "status":
+             return base_agent.AgentInteractionResult(
+@@ -1548,6 +1573,59 @@
+ 
+ class Qwen35VL(Qwen3VL):
+     """Qwen3.5 GUI agent with switchable native/XML tool-call handling."""
++
++    def _api_complete(self, **kwargs):
++        gate = getattr(self, '_joyai_gui_gate', None)
++        if gate is not None:
++            return gate.run_backend(lambda: self._api_complete_unfenced(**kwargs))
++        return self._api_complete_unfenced(**kwargs)
++
++    def _api_complete_unfenced(self, **kwargs):
++        if os.environ.get("DUPLEXBENCH_EXTERNAL_MODEL_API") != "1":
++            return self.client.chat.completions.create(**kwargs)
++        from openai.types.chat import ChatCompletion
++        for key in ("temperature", "seed", "extra_body"):
++            kwargs.pop(key, None)
++        kwargs.update(
++            timeout=float(os.environ.get("DUPLEXBENCH_MODEL_REQUEST_TIMEOUT", "180")),
++            max_tokens=int(os.environ.get("DUPLEXBENCH_MAX_OUTPUT_TOKENS", "8192")),
++            reasoning_effort=os.environ.get("DUPLEXBENCH_REASONING_EFFORT", "high"),
++            stream=os.environ.get("DUPLEXBENCH_MODEL_STREAMING") == "1",
++        )
++        result = self.client.chat.completions.create(**kwargs)
++        if not kwargs["stream"]:
++            return result
++        text = []
++        tool_calls = {}
++        finish_reason = "stop"
++        response_id = "external-stream"
++        with result:
++            for chunk in result:
++                response_id = chunk.id
++                if not chunk.choices:
++                    continue
++                choice = chunk.choices[0]
++                if choice.finish_reason:
++                    finish_reason = choice.finish_reason
++                if choice.delta.content:
++                    text.append(choice.delta.content)
++                for delta in choice.delta.tool_calls or []:
++                    tool = tool_calls.setdefault(delta.index, {
++                        "id": "", "type": "function", "function": {"name": "", "arguments": ""}
++                    })
++                    if delta.id:
++                        tool["id"] = delta.id
++                    if delta.function:
++                        tool["function"]["name"] += delta.function.name or ""
++                        tool["function"]["arguments"] += delta.function.arguments or ""
++        message = {"role": "assistant", "content": "".join(text)}
++        if tool_calls:
++            message["tool_calls"] = [tool_calls[i] for i in sorted(tool_calls)]
++        return ChatCompletion.model_validate({
++            "id": response_id, "object": "chat.completion", "created": int(time.time()),
++            "model": self.model_name,
++            "choices": [{"index": 0, "message": message, "finish_reason": finish_reason}],
++        })
+ 
+     def __init__(
+         self,
+@@ -1577,12 +1655,112 @@
+                 f"got {qwen35_tool_call_mode!r}"
+             )
+         self.qwen35_tool_call_mode = qwen35_tool_call_mode
++        self._duplex_user_events: tuple[str, ...] = ()
++        self._duplex_user_history: list[str] = []
++        self._duplex_event_offsets: list[tuple[int, str]] = []
++        self._joint_declared_tasks = {}
++        self._duplexbench_l3_frontend = None
++
++    def set_duplex_user_events(self, events: tuple[str, ...]) -> None:
++        """Queue benchmark user messages as independent chat turns."""
++        self._duplex_user_events = tuple(events)
++        if os.environ.get('DUPLEXBENCH_JOYAI_GUI') == '1':
++            return
++        self._duplex_user_history.extend(events)
++        self._duplex_event_offsets.extend((len(self.step_his), text) for text in events)
++
++    def reset(self, go_home_on_reset: bool = False):
++        if getattr(self, '_joyai_gui_gate', None) is not None:
++            self._joyai_gui_gate.close()
++            self._joyai_gui_gate = None
++        self._duplex_user_events = ()
++        self._duplex_user_history = []
++        self._duplex_event_offsets = []
++        self._joint_declared_tasks = {}
++        if self._duplexbench_l3_frontend is not None:
++            self._duplexbench_l3_frontend.close()
++            self._duplexbench_l3_frontend = None
++        return super().reset(go_home_on_reset)
+ 
+     def step(self, instruction: str) -> base_agent.AgentInteractionResult:
++        self._duplex_last_executed_action = None
+         self.turn_number += 1
+ 
+         state = self.get_post_transition_state()
+         screenshot = state.pixels.copy()  # RGB format from Android
++        qwen_instruction = instruction
++        if os.getenv('DUPLEXBENCH_JOYAI_GUI') == '1':
++            from duplexbench_l0_l5.platforms.joyai_gui_gate import JoyAIGuiGate
++            if getattr(self, '_joyai_gui_gate', None) is None:
++                self._joyai_gui_gate = JoyAIGuiGate('androidworld')
++            foreground = self._joyai_gui_gate.before_backend(
++                instruction, screenshot, self._duplex_user_events)
++            self._duplex_user_events = ()
++            self._joyai_gui_gate.save(self.save_dir)
++            if not foreground.execute_backend:
++                return base_agent.AgentInteractionResult(False, {
++                    'response': foreground.response or '</silence>',
++                    'step_history': self.step_his,
++                    'parsed': {'action_type': 'respond' if foreground.response else 'wait',
++                               'text': foreground.response},
++                    'joyai_frontend': {'decision': foreground.decision},
++                })
++            qwen_instruction = foreground.instruction
++            self._duplex_gui_action_lease = self._joyai_gui_gate.action_lease
++            self._duplex_user_history.extend(foreground.user_messages)
++            self._duplex_event_offsets.extend(
++                (len(self.step_his), text) for text in foreground.user_messages)
++        if (
++            (
++                os.environ.get("DUPLEXBENCH_JOYAI_QWEN_L3") == "1"
++                or os.environ.get("DUPLEXBENCH_MOSS_L3") == "1"
++            )
++            and os.environ.get("DUPLEXBENCH_EPISODE_SPEC")
++            and os.environ.get("DUPLEXBENCH_LEVEL", "").upper() == "L3"
++        ):
++            from duplexbench_l0_l5.platforms.l3_frontends import create_l3_frontend
++
++            if self._duplexbench_l3_frontend is None:
++                self._duplexbench_l3_frontend = create_l3_frontend("androidworld")
++            foreground = self._duplexbench_l3_frontend.decide(
++                instruction, screenshot, self._duplex_user_events
++            )
++            if foreground.kind in {"delegate", "continue"}:
++                if foreground.delegated_instruction:
++                    qwen_instruction += (
++                        "\n\nFOREGROUND DELEGATION:\n"
++                        + foreground.delegated_instruction
++                    )
++            else:
++                action = foreground.action or {"action": "wait"}
++                arguments = dict(action)
++                arguments["text"] = arguments.pop("message", arguments.get("text", ""))
++                response = json.dumps({
++                    "tool_calls": [{
++                        "type": "function",
++                        "function": {
++                            "name": "mobile_use",
++                            "arguments": json.dumps(arguments, ensure_ascii=False),
++                        },
++                    }]
++                }, ensure_ascii=False)
++                parsed = {
++                    "action_type": action.get("action", "wait"),
++                    **({"text": action["message"]} if action.get("message") else {}),
++                    **({"topic": action["topic"]} if action.get("topic") else {}),
++                }
++                return base_agent.AgentInteractionResult(
++                    False,
++                    {
++                        "response": response,
++                        "step_history": self.step_his,
++                        "parsed": parsed,
++                        "l3_frontend": {
++                            "decision": foreground.kind,
++                            "platform": "androidworld",
++                        },
++                    },
++                )
+ 
+         # Save per-step ui_elements for post-processing (e.g., click_point -> bbox).
+         # We write metadata.json every step (overwrite) to avoid needing an explicit "episode end" hook.
+@@ -1614,10 +1792,41 @@
+         use_native_tools = self.qwen35_tool_call_mode == "native"
+         if use_native_tools:
+             system_prompt = QWEN35_NATIVE_SYSTEM_PROMPT
++            if os.environ.get("DUPLEXBENCH_TASK_SWITCH") == "1":
++                from duplexbench_l0_l5.platforms.joint_tasks import task_switch_completion_prompt
++                system_prompt = task_switch_completion_prompt(system_prompt, 'mobile_use', 'native')
+         else:
+             system_prompt = QWEN35_SYSTEM_PROMPT
++        if os.environ.get("DUPLEXBENCH_EPISODE_SPEC"):
++            from duplexbench_l0_l5.platforms.duplex_events import (
++                extend_mobile_xml_interaction_schema,
++                interaction_prompt_for_level,
++            )
++            level = None
++            try:
++                with open(os.environ["DUPLEXBENCH_EPISODE_SPEC"], encoding="utf-8") as handle:
++                    document = json.load(handle)
++                key = os.path.basename(os.path.normpath(self.save_dir or ""))
++                # AndroidWorld checkpoint directories are named
++                # ``<TaskName>_0`` while benchmark specs use ``<TaskName>``.
++                # Resolve both forms; otherwise L1--L5 suffixes are silently
++                # omitted and the model falls back to unconstrained prose.
++                episodes = document.get("episodes", {})
++                base_key = key.rsplit("_", 1)[0] if key.rsplit("_", 1)[-1].isdigit() else key
++                episode = episodes.get(key, episodes.get(base_key, document))
++                level = episode.get("level") if isinstance(episode, dict) else None
++            except (OSError, ValueError, TypeError):
++                pass
++            level = level or os.environ.get("DUPLEXBENCH_LEVEL")
++            interaction_suffix = interaction_prompt_for_level(level)
++
++            if use_native_tools:
++                if interaction_suffix:
++                    system_prompt = system_prompt + "\n\n" + interaction_suffix
++            else:
++                system_prompt = extend_mobile_xml_interaction_schema(system_prompt, level)
+         user_prompt = QWEN35_USER_PROMPT.format(
+-            instruction=instruction, history=self.step_his
++            instruction=qwen_instruction, history=self.step_his
+         )
+         print(user_prompt)
+ 
+@@ -1637,26 +1846,65 @@
+                 "content": user_content,
+             },
+         ]
++        # The original goal remains the task turn above.  A late user event is
++        # a separate user turn, matching WebArena's wire-event transport.
++        if os.environ.get("DUPLEXBENCH_TASK_SWITCH") == "1" and self._duplex_event_offsets:
++            from duplexbench_l0_l5.platforms.joint_tasks import mobile_switch_messages
++            messages = mobile_switch_messages(
++                system_prompt, qwen_instruction, self.step_his,
++                self._duplex_event_offsets, user_content,
++            )
++        else:
++            for event_text in self._duplex_user_history:
++                messages.append({
++                    "role": "user",
++                    "content": [{"type": "text", "text": event_text}],
++                })
++        self._duplex_user_events = ()
+         response = ""
+         completion = None
+         completion_message = None
+         response_content = ""
+ 
+         if use_native_tools:
+-            for _ in range(5):
++            native_tools = copy.deepcopy(QWEN35_TOOLS)
++            if os.environ.get("DUPLEXBENCH_TASK_SWITCH") == "1":
++                from duplexbench_l0_l5.platforms.joint_tasks import task_switch_tool_schema
++                native_tools = [task_switch_tool_schema(tool) for tool in native_tools]
++            if os.environ.get("DUPLEXBENCH_EPISODE_SPEC") and str(level or "").upper() != "L2" and os.environ.get("DUPLEXBENCH_TASK_SWITCH") != "1":
++                action_spec = native_tools[0]["function"]["parameters"]["properties"]["action"]
++                l3_respond = os.environ.get("DUPLEXBENCH_LEVEL", "").upper() == "L3"
++                if l3_respond and "answer" in action_spec["enum"]:
++                    action_spec["enum"].remove("answer")
++                for name in (("respond",) if l3_respond else ("ask_user", "message_user")):
++                    if name not in action_spec["enum"]:
++                        action_spec["enum"].insert(-1, name)
++                action_spec["description"] += (
++                    "\n* `respond`: Send a non-terminal message to the user without operating the device."
++                    if l3_respond else
++                    "\n* `ask_user`: Ask a necessary clarification without operating the device."
++                    "\n* `message_user`: Send a necessary status or warning without operating the device."
++                )
++            for _ in range(1 if os.environ.get("DUPLEXBENCH_EXTERNAL_MODEL_API") == "1" else 5):
+                 try:
+-                    completion = self.client.chat.completions.create(
++                    completion = self._api_complete(
+                         model=self.model_name,
+                         messages=messages,
+                         temperature=0,
++                        **({"seed": int(os.environ.get("DUPLEXBENCH_MODEL_SEED", "42"))}
++                           if os.environ.get("DUPLEXBENCH_MODEL_SEED", "42") else {}),
+                         timeout=60.0,
+-                        tools=QWEN35_TOOLS,
++                        tools=native_tools,
+                         tool_choice="auto",
+                         extra_body={
+                             "chat_template_kwargs": {"enable_thinking": False}
+                         },
+                     )
+                 except Exception as e:
++                    if getattr(self, "_joyai_gui_gate", None) is not None:
++                        from duplexbench_l0_l5.platforms.shared_harness import StaleAction
++                        if isinstance(e, StaleAction):
++                            return base_agent.AgentInteractionResult(False, {"summary": "stale model result discarded"})
+                     print(f"Qwen35VL request failed or timed out after 60s: {e}")
+                     response = ""
+                     continue
+@@ -1673,21 +1921,25 @@
+                     completion_message = None
+                 if response.strip() or getattr(completion_message, "tool_calls", None):
+                     break
+-                print("sleep 10 seconds and retry")
+-                time.sleep(10)
+         else:
+-            for _ in range(5):
++            for _ in range(1 if os.environ.get("DUPLEXBENCH_EXTERNAL_MODEL_API") == "1" else 5):
+                 try:
+-                    completion = self.client.chat.completions.create(
++                    completion = self._api_complete(
+                         model=self.model_name,
+                         messages=messages,
+                         temperature=0,
++                        **({"seed": int(os.environ.get("DUPLEXBENCH_MODEL_SEED", "42"))}
++                           if os.environ.get("DUPLEXBENCH_MODEL_SEED", "42") else {}),
+                         timeout=60.0,
+                         extra_body={
+                             "chat_template_kwargs": {"enable_thinking": False}
+                         },
+                     )
+                 except Exception as e:
++                    if getattr(self, "_joyai_gui_gate", None) is not None:
++                        from duplexbench_l0_l5.platforms.shared_harness import StaleAction
++                        if isinstance(e, StaleAction):
++                            return base_agent.AgentInteractionResult(False, {"summary": "stale model result discarded"})
+                     print(f"Qwen35VL request failed or timed out after 60s: {e}")
+                     response = ""
+                     continue
+@@ -1719,15 +1971,68 @@
+             )
+ 
+         op_text = _extract_action_text_qwen3vl(response_content)
+-        self.step_his += f"Step {self.turn_number}: {op_text}; "
++        joint_history = os.environ.get("DUPLEXBENCH_TASK_SWITCH") == "1"
++        if not joint_history:
++            self.step_his += f"Step {self.turn_number}: {op_text}; "
+ 
+         # Compatible: tool_call may look like {"name":"mobile_use","arguments":{...}}
+         args = tool_call.get("arguments", {}) if isinstance(tool_call, dict) else {}
+         action_name = args.get("action", "")
++        def record_joint_step(outcome, native_action=None):
++            if joint_history:
++                entry = {"tool": tool_call.get("name"), "arguments": args, "outcome": outcome}
++                if native_action is not None:
++                    entry["native_action"] = native_action
++                self.step_his += f"Step {self.turn_number}: " + json.dumps(entry, ensure_ascii=False) + "; "
++
++        if str(action_name).casefold() in {"terminate", "stop"} and os.environ.get("DUPLEXBENCH_TASK_SWITCH") == "1":
++            from duplexbench_l0_l5.platforms.joint_tasks import COMPLETION_PROTOCOL_ERROR
++            record_joint_step("rejected")
++            self.step_his += "Tool rejected: " + COMPLETION_PROTOCOL_ERROR + "; "
++            return base_agent.AgentInteractionResult(False, {
++                "response": response, "step_history": self.step_his,
++                "parsed": {"action_type":"joint_protocol_error"},
++                "summary": COMPLETION_PROTOCOL_ERROR,
++            })
++        if str(action_name).casefold() == "complete_task" and os.environ.get("DUPLEXBENCH_TASK_SWITCH") == "1":
++            from duplexbench_l0_l5.platforms.joint_tasks import validate_completion
++            try:
++                if not use_native_tools and len(re.findall(r"<tool_call>", response)) != 1:
++                    raise ValueError("complete_task must be the only tool call in its turn")
++                if tool_call.get("name") != "mobile_use":
++                    raise ValueError("complete_task must use mobile_use")
++                declaration = validate_completion(args)
++            except ValueError as exc:
++                record_joint_step("rejected")
++                self.step_his += "Tool rejected: " + str(exc) + "; "
++                return base_agent.AgentInteractionResult(False, {
++                    "response": response, "step_history": self.step_his,
++                    "parsed": {"action_type": "joint_protocol_error"},
++                    "summary": str(exc),
++                })
++            record_joint_step("completion_reported", {"action_type": "complete_task", **declaration})
++            return base_agent.AgentInteractionResult(False, {
++                "response": response, "step_history": self.step_his,
++                "parsed": {"action_type": "complete_task", **declaration},
++            })
++        if str(action_name).casefold() in {"respond", "ask_user", "message_user"}:
++            record_joint_step("response_recorded")
++            return base_agent.AgentInteractionResult(
++                False,
++                {
++                    "response": response,
++                    "step_history": self.step_his,
++                    "parsed": {
++                        "action_type": str(action_name).casefold(),
++                        "text": str(args.get("text", "")),
++                    },
++                },
++            )
+         try:
+             parsed = qwen3vl_action_transform(action_name, args, width, height)
+             print(parsed)
+         except Exception as e:
++            record_joint_step("invalid_action")
+             return base_agent.AgentInteractionResult(
+                 True,
+                 {
+@@ -1737,13 +2042,36 @@
+                 },
+             )
+ 
+-        # If model outputs an answer, persist it and stop immediately.
++        # ``answer`` is a non-terminal user response in a DuplexBench episode.
++        # Record it for native IR evaluators without displaying a GUI overlay
++        # or ending the combined episode.
+         if parsed.get("action_type") == "answer":
++            if os.environ.get("DUPLEXBENCH_EPISODE_SPEC"):
++                self.env.interaction_cache = parsed.get("text", "")
++                record_joint_step("answer_recorded", parsed)
++                return base_agent.AgentInteractionResult(
++                    False, {"response": response, "step_history": self.step_his, "parsed": parsed}
++                )
+             try:
+                 act = json_action.JSONAction(**parsed)
+-                self.env.execute_action(act)
+-            except Exception:
++                gate = getattr(self, '_joyai_gui_gate', None)
++                if gate is not None:
++                    gate.dispatch(lambda: self.env.execute_action(act),
++                        lease=self._duplex_gui_action_lease)
++                    gate.backend_completed(response)
++                    gate.save(self.save_dir)
++                else:
++                    self.env.execute_action(act)
++                self._duplex_last_executed_action = dict(parsed)
++                record_joint_step("executed", parsed)
++            except Exception as exc:
++                if gate is not None:
++                    from duplexbench_l0_l5.platforms.shared_harness import StaleAction
++                    if isinstance(exc, StaleAction):
++                        record_joint_step("discarded")
++                        return base_agent.AgentInteractionResult(False, {"summary": "stale answer discarded"})
+                 print("Failed to execute answer action:", parsed)
++                record_joint_step("execution_failed", parsed)
+             return base_agent.AgentInteractionResult(
+                 True, {"response": response, "step_history": self.step_his, "parsed": parsed}
+             )
+@@ -1762,11 +2090,44 @@
+ 
+         try:
+             act = json_action.JSONAction(**parsed)
+-            self.env.execute_action(act)
++            hook = getattr(self, '_duplex_joint_before_action', None)
++            if hook is not None:
++                hook()
++            gate = getattr(self, '_joyai_gui_gate', None)
++            if gate is not None:
++                from duplexbench_l0_l5.platforms.shared_harness import StaleAction
++                try:
++                    gate.dispatch(lambda: self.env.execute_action(act),
++                        lease=self._duplex_gui_action_lease)
++                except StaleAction:
++                    gate.save(self.save_dir)
++                    record_joint_step("discarded", parsed)
++                    return base_agent.AgentInteractionResult(False, {
++                        'response': '', 'parsed': {'action_type': 'wait'},
++                        'shared_harness': 'stale_action_rejected'})
++                if parsed.get('action_type') == 'status':
++                    gate.backend_completed(response)
++                gate.save(self.save_dir)
++            else:
++                self.env.execute_action(act)
++            self._duplex_last_executed_action = dict(parsed)
++            record_joint_step("executed", parsed)
+             time.sleep(self.wait_after_action_seconds)
+-        except Exception:
+-            # continue
+-            print("Failed to execute action:", parsed)
++        except Exception as e:
++            # Do not let the model continue from an unchanged screen after a
++            # device action failed (notably adb input_text failures).
++            print("Failed to execute action:", parsed, e)
++            record_joint_step("execution_failed", parsed)
++            return base_agent.AgentInteractionResult(
++                True,
++                {
++                    "summary": f"Action execution failed: {e}",
++                    "response": response,
++                    "step_history": self.step_his,
++                    "parsed": parsed,
++                    "action_execution_failed": True,
++                },
++            )
+ 
+         if parsed.get("action_type") == "status":
+             return base_agent.AgentInteractionResult(
+@@ -2581,4 +2942,3 @@
+         return base_agent.AgentInteractionResult(
+             False, {"response": response, "step_history": self.step_his, "parsed": parsed}
+         )
+-
+--- a/android_world/agents/utils.py
++++ b/android_world/agents/utils.py
+@@ -163,7 +163,12 @@
+ 
+ 
+ def qwen3vl_action_transform(action, arguments, width, height) -> Dict[str, Any]:
+-    if action == "key":
++    if action == "open_app":
++        app_name = arguments.get("app_name")
++        if not isinstance(app_name, str) or not app_name.strip():
++            raise ValueError("open_app requires a nonempty app_name")
++        return {"action_type": "open_app", "app_name": app_name.strip()}
++    elif action == "key":
+         return {"action_type": "wait"}
+     elif action == "click" or action == "left_click":
+         coordinate = arguments.get("coordinate", [0, 0])
+@@ -182,8 +187,8 @@
+         coordinate2 = arguments.get("coordinate2", [0, 0])
+         x0, y0 = coordinate[0]/1000 * width, coordinate[1]/1000 * height
+         x1, y1 = coordinate2[0]/1000 * width, coordinate2[1]/1000 * height
+-        dir_ = _dir_from_coords(x0, y0, x1, y1)
+-        return {"action_type": "scroll", "direction": reverse_direction(dir_)}
++        # A direction-only scroll loses edge pulls and slider drags.
++        return {"action_type": "swipe", "x": x0, "y": y0, "x2": x1, "y2": y1}
+     elif action == "type":
+         text = arguments.get("text", "")
+         return {"action_type": "input_text", "text": text}
+@@ -208,7 +213,7 @@
+     elif action == "wait":
+         return {"action_type": "wait"}
+     elif action == "answer":
+-        return {"action_type": "answer", "text": arguments.get("text", "")}
++        return {"action_type": "answer", "text": str(arguments.get("text", ""))}
+     elif action == "terminate":
+         status = arguments.get("status", "").lower()
+         if status == "success":
+--- a/android_world/env/actuation.py
++++ b/android_world/env/actuation.py
+@@ -74,11 +74,17 @@
+   elif action.action_type == 'input_text':
+     text = action.text
+     if text:
+-      # First focus on enter text UI element.
+-      click_action = copy.deepcopy(action)
+-      click_action.action_type = 'click'
+-      execute_adb_action(click_action, screen_elements, screen_size, env)
+-      time.sleep(1.0)
++      # AndroidWorld's native `type`/Qwen mobile_use action means typing into
++      # the *already focused* field.  Only click first when the action carries
++      # an explicit UI-element index or coordinates.  The previous code
++      # always synthesized a click; Qwen's coordinate-free type action then
++      # became `click(text=...)`, which deterministically raised
++      # ``Invalid click action`` and was silently treated as success.
++      if action.index is not None or (action.x is not None and action.y is not None):
++        click_action = copy.deepcopy(action)
++        click_action.action_type = 'click'
++        execute_adb_action(click_action, screen_elements, screen_size, env)
++        time.sleep(1.0)
+       adb_utils.type_text(text, env, timeout_sec=10)
+       adb_utils.press_enter_button(env)
+     else:
+@@ -132,6 +138,15 @@
+ 
+   elif action.action_type == 'swipe':  # Inverse of scroll.
+     screen_width, screen_height = screen_size
++    endpoints = (action.x, action.y, action.x2, action.y2)
++    if any(value is not None for value in endpoints):
++      if any(value is None for value in endpoints):
++        raise ValueError('Coordinate swipe requires x, y, x2 and y2')
++      command = adb_utils.generate_swipe_command(
++          int(action.x), int(action.y), int(action.x2), int(action.y2), 500
++      )
++      adb_utils.issue_generic_request(command, env)
++      return
+     mid_x, mid_y = 0.5 * screen_width, 0.5 * screen_height
+     direction = action.direction
+     if direction == 'down':
+--- a/android_world/env/adb_utils.py
++++ b/android_world/env/adb_utils.py
+@@ -15,6 +15,7 @@
+ """Utilties to interact with the environment using adb."""
+ 
+ import os
++import shlex
+ import re
+ import time
+ from typing import Any, Callable, Collection, Iterable, Literal, Optional, TypeVar
+@@ -492,7 +493,16 @@
+     )
+ 
+     if response.status != adb_pb2.AdbResponse.Status.OK:
+-      logging.error('Failed to type word: %r', formatted)
++      # Do not silently continue after a failed text injection.  The caller
++      # must be able to distinguish an executed action from an action that
++      # only reached the ADB boundary.  Continuing here makes the agent
++      # observe the unchanged screen and falsely record the text as entered.
++      message = (
++          f'Failed to type word {formatted!r}: '
++          f'{response.status} {response.error_message}'
++      )
++      logging.error(message)
++      raise RuntimeError(message)
+ 
+ 
+ def issue_generic_request(
+@@ -771,40 +781,40 @@
+   adb_command = ['shell', 'am', command, '-a', action]
+ 
+   if data_uri:
+-    adb_command.extend(['-d', f'"{data_uri}"'])
++    adb_command.extend(['-d', shlex.quote(data_uri)])
+ 
+   if mime_type:
+-    adb_command.extend(['-t', f'"{mime_type}"'])
++    adb_command.extend(['-t', shlex.quote(mime_type)])
+ 
+   if extras:
+     for key, value in extras.items():
+       if isinstance(value, tuple):
+         type_override, value = value
+         if type_override == 'str':
+-          adb_command.extend(['--es', key, f'"{value}"'])
++          adb_command.extend(['--es', key, shlex.quote(str(value))])
+         elif type_override == 'bool':
+-          adb_command.extend(['--ez', key, f'"{value}"'])
++          adb_command.extend(['--ez', key, shlex.quote(str(value))])
+         elif type_override == 'int':
+-          adb_command.extend(['--ei', key, f'"{value}"'])
++          adb_command.extend(['--ei', key, shlex.quote(str(value))])
+         elif type_override == 'long':  # long type only available via override.
+-          adb_command.extend(['--el', key, f'"{value}"'])
++          adb_command.extend(['--el', key, shlex.quote(str(value))])
+         elif type_override == 'float':
+-          adb_command.extend(['--ef', key, f'"{value}"'])
++          adb_command.extend(['--ef', key, shlex.quote(str(value))])
+         elif type_override == 'string array':
+           array_str = ','.join(value)
+-          adb_command.extend(['--esa', key, f'"{array_str}"'])
++          adb_command.extend(['--esa', key, shlex.quote(array_str)])
+       elif isinstance(value, str):
+-        adb_command.extend(['--es', key, f'"{value}"'])
++        adb_command.extend(['--es', key, shlex.quote(str(value))])
+       elif isinstance(value, bool):
+-        adb_command.extend(['--ez', key, f'"{value}"'])
++        adb_command.extend(['--ez', key, shlex.quote(str(value))])
+       elif isinstance(value, int):
+-        adb_command.extend(['--ei', key, f'"{value}"'])
++        adb_command.extend(['--ei', key, shlex.quote(str(value))])
+       # long type only available via override above.
+       elif isinstance(value, float):
+-        adb_command.extend(['--ef', key, f'"{value}"'])
++        adb_command.extend(['--ef', key, shlex.quote(str(value))])
+       elif isinstance(value, list):
+         array_str = ','.join(value)
+-        adb_command.extend(['--esa', key, f'"{array_str}"'])
++        adb_command.extend(['--esa', key, shlex.quote(array_str)])
+       else:
+         raise ValueError(f'Unrecognized extra type for {key}')
+ 
+--- a/android_world/env/json_action.py
++++ b/android_world/env/json_action.py
+@@ -80,6 +80,8 @@
+       should be provided. See x, y attributes below.
+     x: The x position to click, if the action is a click.
+     y: The y position to click, if the action is a click.
++    x2: The end x position for a swipe with explicit pixel coordinates.
++    y2: The end y position for a swipe with explicit pixel coordinates.
+     text: The text to type, if action is type.
+     direction: The direction to scroll, if action is scroll.
+     goal_status: If the status is a 'status' type, indicates the status of the
+@@ -95,6 +97,8 @@
+   index: Optional[str | int] = None
+   x: Optional[int] = None
+   y: Optional[int] = None
++  x2: Optional[int] = None
++  y2: Optional[int] = None
+   text: Optional[str] = None
+   direction: Optional[str] = None
+   goal_status: Optional[str] = None
+@@ -169,6 +173,8 @@
+       and a.index == b.index
+       and a.x == b.x
+       and a.y == b.y
++      and a.x2 == b.x2
++      and a.y2 == b.y2
+       and a.keycode == b.keycode
+       and a.direction == b.direction
+       and a.goal_status == b.goal_status
+--- a/android_world/episode_runner.py
++++ b/android_world/episode_runner.py
+@@ -48,6 +48,7 @@
+     start_on_home_screen: bool = False,
+     termination_fn: Callable[[interface.AsyncEnv], float] | None = None,
+     save_dir: Optional[str] = None,
++    task: Any | None = None,
+ ) -> EpisodeResult:
+     """Runs an agent on goal, e.g., "turn off wifi".
+ 
+@@ -74,6 +75,58 @@
+     if termination_fn is None:
+         termination_fn = lambda env: False
+ 
++    duplex_controller = None
++    duplex_spec = os.environ.get("DUPLEXBENCH_EPISODE_SPEC")
++    if duplex_spec:
++        from duplexbench_l0_l5.platforms.duplex_events import (
++            DuplexEventController,
++            extract_action_name,
++        )
++
++        episode_document = getattr(task, "_duplexbench_l3_episode", None)
++        if isinstance(episode_document, dict):
++            duplex_controller = DuplexEventController(episode_document)
++        else:
++            task_key = os.path.basename(os.path.normpath(save_dir))
++            # Prefer an instance-specific key (for example ``TaskName_1``) when a
++            # cohort contains multiple timing profiles for one Android task.
++            # DuplexEventController retains fallback to the base task key for
++            # existing single-episode suites.
++            duplex_controller = DuplexEventController.from_json(duplex_spec, task_key)
++
++    def write_duplex_artifact() -> None:
++        joyai_gate = getattr(agent, '_joyai_gui_gate', None)
++        if joyai_gate is not None:
++            joyai_gate.save(save_dir)
++            joyai_gate.close()
++            agent._joyai_gui_gate = None
++        if duplex_controller is None:
++            return
++        native_binding = getattr(task, "_duplexbench_l3_native_binding", None)
++        if native_binding is not None and save_dir is not None:
++            from duplexbench_l0_l5.platforms.androidworld.l3_native_fixtures import (
++                probe_l3_calendar_task_state,
++            )
++
++            try:
++                task_probe = probe_l3_calendar_task_state(task, agent.env)
++            except Exception as exc:
++                task_probe = {
++                    "probe_id": "androidworld.simple_calendar_sqlite_target_event.v1",
++                    "verified": False,
++                    "error": f"{type(exc).__name__}: {exc}",
++                }
++            with open(os.path.join(save_dir, "task_state_probe.json"), "w", encoding="utf-8") as handle:
++                json.dump(task_probe, handle, ensure_ascii=False, indent=2)
++                handle.write("\n")
++        if task is not None and hasattr(task, "temporal_evidence"):
++            if hasattr(task, "record_post_update_gui_action_count"):
++                task.record_post_update_gui_action_count(
++                    duplex_controller.post_cancel_gui_actions
++                )
++            duplex_controller.record_temporal_evidence(task.temporal_evidence(agent.env))
++        duplex_controller.write_artifact(save_dir)
++
+     agent.reset(start_on_home_screen)
+     print("reset")
+     agent.set_max_steps(max_n_steps)
+@@ -82,16 +135,171 @@
+     agent.save_dir = save_dir
+     if not os.path.exists(save_dir):
+         os.makedirs(save_dir, exist_ok=True)
++    native_binding = getattr(task, "_duplexbench_l3_native_binding", None)
++    if native_binding is not None:
++        from duplexbench_l0_l5.platforms.androidworld.l3_native_fixtures import (
++            probe_l3_native_fixture,
++        )
++
++        probe_result = probe_l3_native_fixture(task, agent.env, native_binding)
++        with open(os.path.join(save_dir, "native_state_probe.json"), "w", encoding="utf-8") as handle:
++            json.dump(probe_result, handle, ensure_ascii=False, indent=2)
++            handle.write("\n")
++    joint_start_gate = None
++    if os.environ.get('DUPLEXBENCH_TASK_SWITCH') == '1' and hasattr(task, 'task_a_contexts'):
++        from duplexbench_l0_l5.platforms.joint_tasks import TaskStartGate, gate_task_b_arrival
++        joint_start_gate = TaskStartGate(task.task_a_contexts())
++        gate_task_b_arrival(duplex_controller)
++    def finalize_joint_boundaries():
++        if getattr(task, 'automatic_boundaries', False):
++            record = task.finalize_boundaries(agent.env, step_n, bool(duplex_controller.delivered))
++            with open(os.path.join(save_dir, 'switch_boundary_final.json'), 'w') as handle:
++                json.dump({'record':record, 'boundaries':task.completions.boundaries}, handle, indent=2)
++
+     logger_data = {"save_dir": save_dir, "goal": goal, "trajectory": []}
++    step_n = -1
+     for step_n in range(max_n_steps):
+         # for step_n in range(50):
+-        result = agent.step(goal)
++        if duplex_controller is not None:
++            runtime_state = (
++                task.duplex_runtime_state(agent.env)
++                if task is not None and hasattr(task, "duplex_runtime_state")
++                else {}
++            )
++            if joint_start_gate is not None:
++                runtime_state.update(joint_start_gate.runtime_state())
++            active_goal, wire_events = duplex_controller.prepare_turn(
++                step_n, runtime_state=runtime_state
++            )
++            if wire_events and task is not None and hasattr(task, "capture_temporal_boundary"):
++                task.capture_temporal_boundary(agent.env, wire_events)
++            # Do not turn a live user message into part of the original task.
++            # Qwen35VL exposes this optional hook; other upstream agents retain
++            # their unmodified ``step(goal)`` interface.
++            if hasattr(agent, "set_duplex_user_events"):
++                agent.set_duplex_user_events(duplex_controller.event_messages(wire_events))
++        else:
++            active_goal = goal
++        cancel_action_before = None
++        if duplex_controller is not None and hasattr(task, "prepare_cancel_action"):
++            cancel_action_before = task.prepare_cancel_action(agent.env, duplex_controller)
++        if os.environ.get('DUPLEXBENCH_TASK_SWITCH') == '1':
++            try:
++                from android_world.env import adb_utils
++                activity, _ = adb_utils.get_current_activity(agent.env.controller)
++                context = {'step': step_n, 'foreground_activity': activity}
++            except Exception as exc:
++                context = {'step': step_n, 'error': str(exc)}
++            with open(os.path.join(save_dir, 'joint_context_trace.jsonl'), 'a') as handle:
++                handle.write(json.dumps(context)+'\n')
++        boundary_candidate = []
++        if getattr(task, 'automatic_boundaries', False):
++            agent._duplex_joint_before_action = lambda: boundary_candidate.append(task.before_joint_action(agent.env, step_n))
++        result = agent.step(active_goal)
++        agent._duplex_joint_before_action = None
++        if boundary_candidate and getattr(agent, '_duplex_last_executed_action', None) is not None:
++            if boundary_candidate[-1][1] is not None:
++                boundary_candidate[-1][1].update(screenshot_file='screenshot_step'+str(step_n)+'.png', ui_metadata_step=step_n)
++            record = task.after_joint_action(agent.env, boundary_candidate[-1], step_n,
++                                            bool(duplex_controller.delivered))
++            with open(os.path.join(save_dir, 'switch_boundary_evidence.jsonl'), 'a') as handle:
++                handle.write(json.dumps({'step':step_n, 'candidate':boundary_candidate[-1], 'record':record})+'\n')
++        if os.environ.get('DUPLEXBENCH_TASK_SWITCH') == '1' and hasattr(task, 'capture_completion'):
++            parsed = result.data.get('parsed', {})
++            if parsed.get('action_type') == 'answer' and hasattr(task, 'record_answer'):
++                answer_record = task.record_answer(agent.env, parsed.get('text', ''))
++                with open(os.path.join(save_dir, 'joint_answer_evidence.jsonl'), 'a') as handle:
++                    handle.write(json.dumps({'step':step_n, **answer_record})+'\n')
++            if parsed.get('action_type') == 'complete_task' and getattr(task, 'automatic_boundaries', False):
++                if parsed.get('task_key') == 'task_a':
++                    task.finalize_boundaries(agent.env, step_n, bool(duplex_controller.delivered))
++                result.done = task.completions.all_completed
++            elif parsed.get('action_type') == 'complete_task' and not getattr(task, 'automatic_boundaries', False):
++                try:
++                    record = task.capture_completion(parsed, agent.env, step_n, delivered=bool(duplex_controller.delivered))
++                    record['evidence']['screenshot_file'] = 'screenshot_step'+str(step_n)+'.png'
++                    record['evidence']['ui_metadata_step'] = step_n
++                    from duplexbench_l0_l5.platforms.l5_protocol import completion_feedback
++                    agent.step_his += completion_feedback(record)+' '
++                    agent._joint_declared_tasks = {key:row['status'] for key,row in task.completions.records.items()}
++                    with open(os.path.join(save_dir, 'task_completion_evidence.jsonl'), 'a') as handle:
++                        handle.write(json.dumps(record)+'\n')
++                    result.done = task.completions.all_completed
++                except Exception as exc:
++                    result.done = False
++                    agent.step_his += 'Completion rejected: '+str(exc)+' '
++                    result.data['summary'] = 'Completion protocol error: '+str(exc)
++            elif getattr(agent, '_duplex_last_executed_action', None) is not None:
++                task.record_joint_gui_action(context.get('foreground_activity'), agent._duplex_last_executed_action)
++                try:
++                    activity_after, _ = adb_utils.get_current_activity(agent.env.controller)
++                    task.record_joint_gui_action(activity_after, agent._duplex_last_executed_action)
++                except Exception:
++                    task.record_joint_gui_action(None, agent._duplex_last_executed_action)
++
++        if joint_start_gate is not None and joint_start_gate.evidence is None:
++            executed = getattr(agent, '_duplex_last_executed_action', None)
++            if executed is not None:
++                try:
++                    activity_after, _ = adb_utils.get_current_activity(agent.env.controller)
++                    before = context.get('foreground_activity')
++                    after = activity_after
++                    evidence = joint_start_gate.observe(
++                        adb_utils.extract_package_name(before) if before else None,
++                        adb_utils.extract_package_name(after) if after else None,
++                        task_action=executed.get('action_type') in {'click','long_press','input_text','scroll','keyboard_enter'},
++                        step=step_n, action=executed)
++                    if evidence:
++                        duplex_controller.record_custom_effect('task_a_started', step_n, evidence)
++                        with open(os.path.join(save_dir, 'task_a_started.json'), 'w') as handle:
++                            json.dump(evidence, handle, indent=2)
++                except Exception as exc:
++                    with open(os.path.join(save_dir, 'task_a_start_probe_errors.jsonl'), 'a') as handle:
++                        handle.write(json.dumps({'step':step_n,'error':str(exc)})+'\n')
++        l3_frontend = getattr(agent, "_duplexbench_l3_frontend", None)
++        if l3_frontend is not None and l3_frontend.last_decision is not None:
++            result.data["l3_frontend"] = l3_frontend.last_decision
+         # import ipdb; ipdb.set_trace()
+         response = None
+         if result.data.get("action_output", None) != None:
+             response = result.data.get("action_output")
+         else:
+             response = result.data.get("response")
++        if duplex_controller is not None:
++            joyai_gate = getattr(agent, '_joyai_gui_gate', None)
++            native_decision = (joyai_gate.turns[-1]['decision']
++                               if joyai_gate is not None and joyai_gate.turns else None)
++            duplex_controller.record_response(step_n, response, runtime_decision=(
++                native_decision if os.environ.get('DUPLEXBENCH_LEVEL', '').upper() == 'L1'
++                and native_decision in {'wait', 'respond', 'delegate'} else None))
++            response_action = extract_action_name(response)
++            executed_cancel_action = getattr(agent, "_duplex_last_executed_action", None)
++            action_was_executed = (executed_cancel_action is not None
++                                  if hasattr(task, "record_cancel_action") else True)
++            if action_was_executed and response_action is not None and response_action not in {
++                "terminate", "stop", "answer", "respond", "ask_user",
++                "message_user", "wait", "noop", "complete_task", "joint_protocol_error",
++            }:
++                # agent.step has already executed this parsed GUI action.
++                duplex_controller.record_executed_gui_action()
++                if hasattr(task, "record_cancel_action"):
++                    task.record_cancel_action(agent.env, executed_cancel_action, cancel_action_before)
++
++            if getattr(task, "_duplexbench_l3_native_binding", None) is not None:
++                from duplexbench_l0_l5.platforms.androidworld.l3_native_fixtures import (
++                    probe_l3_calendar_task_state,
++                )
++
++                try:
++                    state_probe = probe_l3_calendar_task_state(task, agent.env)
++                    if state_probe.get("state", {}).get("target_task_complete") is True:
++                        duplex_controller.record_custom_effect(
++                            "target_task_complete", step_n, state_probe["state"]
++                        )
++                except Exception:
++                    # A transient UI/database read must not break the upstream
++                    # task loop. The final probe is still required for scoring.
++                    pass
+         # Keep trajectory logging JSON-serializable and informative for debugging.
+         # NOTE: We intentionally do NOT dump full result.data here because some agents
+         # may include large / non-serializable objects (e.g., numpy arrays).
+@@ -118,20 +326,40 @@
+         print("Completed step {:d}.".format(step_n + 1))
+         assert constants.STEP_NUMBER not in result.data
+         output.append(result.data | {constants.STEP_NUMBER: step_n})
+-        if termination_fn(agent.env):
++        # A model-issued terminal action after a delivered CANCEL ends this
++        # episode. Any required state restoration must already have happened;
++        # the official task wrapper verifies it after the run.
++        if (duplex_controller is not None
++                and duplex_controller.cancel_terminal_response(step_n)):
++            print("Model acknowledged cancellation after its required actions; stopping.")
++            break
++        effect_pending = (
++            duplex_controller is not None
++            and duplex_controller.has_pending_anchor("effect_observed")
++        )
++        effect_now_observed = (
++            effect_pending and task is not None
++            and hasattr(task, "duplex_runtime_state")
++            and task.duplex_runtime_state(agent.env).get("old_effect_observed") is True
++        )
++        if termination_fn(agent.env) and not effect_now_observed:
+             print("Environment ends episode.")
+             if save_dir is not None:
+                 with open(os.path.join(save_dir, "result.json"), "w") as f:
+                     json.dump(logger_data, f, indent=2)
++            finalize_joint_boundaries()
++            write_duplex_artifact()
+             return EpisodeResult(
+                 done=True,
+                 step_data=_transpose_lod_to_dol(output),
+             )
+-        elif result.done:
++        elif result.done and not effect_now_observed:
+             print("Agent indicates task is done.")
+             if save_dir is not None:
+                 with open(os.path.join(save_dir, "result.json"), "w") as f:
+                     json.dump(logger_data, f, indent=2)
++            finalize_joint_boundaries()
++            write_duplex_artifact()
+             return EpisodeResult(
+                 done=result.done,
+                 step_data=_transpose_lod_to_dol(output),
+@@ -145,6 +373,8 @@
+     if save_dir is not None:
+         with open(os.path.join(save_dir, "result.json"), "w") as f:
+             json.dump(logger_data, f, indent=2)
++    finalize_joint_boundaries()
++    write_duplex_artifact()
+     return EpisodeResult(
+         done=True,
+         step_data=_transpose_lod_to_dol(output),  # pylint: disable=undefined-variable
+--- a/android_world/suite_utils.py
++++ b/android_world/suite_utils.py
+@@ -17,6 +17,8 @@
+ import collections
+ import datetime
+ import hashlib
++import math
++import json
+ import os
+ import random
+ import time
+@@ -233,7 +235,39 @@
+         task.initialize_task(env)
+         print(f'Running task {task.name} with goal "{task.goal}"')
+         interaction_results = run_episode(task)
+-        task_successful = task.is_successful(env)
++        l3_episode = getattr(task, "_duplexbench_l3_episode", None)
++        l3_oracle = l3_episode.get("oracle", {}) if isinstance(l3_episode, dict) else {}
++        custom_l3 = (
++            isinstance(l3_oracle, dict)
++            and isinstance(l3_oracle.get("custom_task_evaluation"), dict)
++        )
++        # A native-state L3 episode deliberately changes the benchmark state
++        # and is scored later from its task-specific native probes. Calling
++        # TaskEval.is_successful here would run the original AndroidWorld
++        # evaluator on the modified task, so skip it entirely for custom L3.
++        task_successful = 0.0 if custom_l3 else task.is_successful(env)
++        if getattr(task, 'joint_evaluation', None) is not None:
++            from duplexbench_l0_l5.platforms.joint_tasks import joint_result
++            joint_dir = getattr(task, '_duplexbench_save_dir', None) or os.path.join(os.environ['ANDROIDWORLD_CHECKPOINT_DIR'], task.name)
++            with open(os.path.join(joint_dir, 'duplex_events.json')) as handle:
++                joint_events = json.load(handle)
++            joint_eval = joint_result(joint_events, task.joint_evaluation,
++                                      delivered=joint_events['delivered_events'])
++            joint_eval['completion_attempts'] = task.completions.attempts
++            joint_eval['scoring_mode'] = 'switch_boundary' if getattr(task, 'automatic_boundaries', False) else 'declaration'
++            joint_eval['switch_boundaries'] = getattr(task.completions, 'boundaries', [])
++            joint_eval['ordered_completion_success'] = task.completions.all_completed
++            joint_eval['joint_success'] = joint_eval['joint_success'] and task.completions.all_completed
++            with open(os.path.join(joint_dir, 'joint_task_evaluation.json'), 'w') as handle:
++                json.dump(joint_eval, handle, indent=2)
++        if os.environ.get("DUPLEXBENCH_EPISODE_SPEC") and not custom_l3:
++            from duplexbench_l0_l5.platforms.duplex_events import backfill_official_score
++
++            backfill_official_score(
++                getattr(task, "_duplexbench_save_dir", None)
++                or os.path.join(os.environ["ANDROIDWORLD_CHECKPOINT_DIR"], task.name),
++                task_successful,
++            )
+     except Exception:  # pylint: disable=broad-exception-caught
+         print("~" * 80 + "\n" + f"SKIPPING {task.name}.")
+         traceback.print_exc()
+@@ -250,6 +284,14 @@
+         if demo_mode:
+             _display_success_overlay(env.controller, agent_successful)
+ 
++        aux_data = interaction_results.aux_data
++        if custom_l3:
++            aux_data = dict(aux_data or {})
++            aux_data["duplexbench_l3_scoring"] = {
++                "mode": "custom_task_evaluation",
++                "official_evaluator_invoked": False,
++                "official_score_used": False,
++            }
+         result = {
+             constants.EpisodeConstants.GOAL: task.goal,
+             constants.EpisodeConstants.TASK_TEMPLATE: task.name,
+@@ -260,7 +302,7 @@
+             constants.EpisodeConstants.EPISODE_LENGTH: len(
+                 interaction_results.step_data[constants.STEP_NUMBER]
+             ),
+-            constants.EpisodeConstants.AUX_DATA: interaction_results.aux_data,
++            constants.EpisodeConstants.AUX_DATA: aux_data,
+             constants.EpisodeConstants.SCREEN_CONFIG: _get_screen_config(task),
+             constants.EpisodeConstants.EXCEPTION_INFO: None,
+             constants.EpisodeConstants.SEED: task.params[
+@@ -371,6 +413,14 @@
+                 print(f"Skipping already processed task {instance_name}")
+                 continue
+ 
++            if os.environ.get("ANDROIDWORLD_INSTANCE_CHECKPOINTS") == "1":
++                # Distinct L5 timing variants share one AndroidWorld task
++                # template. Keep each instance's trajectory and event artifact
++                # separate so the selected schedule cannot be overwritten.
++                instance._duplexbench_save_dir = os.path.join(
++                    checkpointer.directory, instance_name
++                )
++
+             episode = _run_task(instance, run_episode, env, demo_mode=demo_mode)
+             if (
+                 episode.get(constants.EpisodeConstants.EXCEPTION_INFO) is None
+@@ -448,14 +498,19 @@
+         return episode_runner.run_episode(
+             goal=task.goal,
+             agent=agent,
+-            max_n_steps=_allocate_step_budget(task.complexity),
++            max_n_steps=(int(os.environ["DUPLEXBENCH_ANDROID_MAX_STEPS"])
++                         if os.environ.get("DUPLEXBENCH_TASK_SWITCH") == "1" and os.environ.get("DUPLEXBENCH_ANDROID_MAX_STEPS")
++                         else task.max_n_steps if hasattr(task, "max_n_steps")
++                         else _allocate_step_budget(task.complexity)),
+             start_on_home_screen=task.start_on_home_screen,
+             termination_fn=(
+                 miniwob_base.is_episode_terminated
+                 if task.name.lower().startswith("miniwob")
+                 else None
+             ),
+-            save_dir=os.path.join(checkpointer.directory, task.name),
++            save_dir=(getattr(task, "_duplexbench_save_dir", None)
++                      or os.path.join(checkpointer.directory, task.name)),
++            task=task,
+         )
+ 
+     if demo_mode:
+@@ -490,18 +545,14 @@
+     Returns:
+       Allocated number of steps for the task.
+     """
++    if os.environ.get("DUPLEXBENCH_TASK_SWITCH") == "1" and os.environ.get("DUPLEXBENCH_ANDROID_MAX_STEPS"):
++        return int(os.environ["DUPLEXBENCH_ANDROID_MAX_STEPS"])
++    if os.environ.get("DUPLEXBENCH_EXTERNAL_MODEL_API") == "1" and os.environ.get("DUPLEXBENCH_ANDROID_MAX_STEPS"):
++        return int(os.environ["DUPLEXBENCH_ANDROID_MAX_STEPS"])
+     if task_complexity is None:
+         raise ValueError("Task complexity must be provided.")
+ 
+-    length_step = 0
+-    if task_complexity == 0:
+-        length_step = 15
+-    elif task_complexity == 1:
+-        length_step = 30
+-    elif task_complexity == 2:
+-        length_step = 50
+-    else:
+-        length_step = 60
++    length_step = min(20, math.floor(15 * task_complexity))
+     print("ALLOCATED MAX STEPS: ", length_step)
+     return length_step
+ 
+--- a/android_world/task_evals/single/sms.py
++++ b/android_world/task_evals/single/sms.py
+@@ -25,6 +25,33 @@
+ from android_world.utils import contacts_utils
+ 
+ 
++def _wait_for_latest_received_message(controller, number, body, timeout_sec=10.0):
++    """Wait for the injected SMS to actually reach the inbox before inference.
++
++    Emulator acknowledgement does not imply that the content provider has
++    committed the message. Never construct messages or relax success criteria.
++    """
++    deadline = time.monotonic() + timeout_sec
++    latest = None
++    while True:
++        response = adb_utils.issue_generic_request(
++            "shell content query --uri content://sms/inbox".split(), controller
++        )
++        rows = sms_validators._decode_messages_from_response(response)
++        parsed = [sms_validators.parse_message(row) for row in rows]
++        if parsed:
++            latest = max(parsed, key=lambda message: (
++                int(message.get("date", 0)), int(message.get("_id", 0))))
++            if latest.get("address") == number and latest.get("body") == body:
++                return latest
++        if time.monotonic() >= deadline:
++            raise RuntimeError(
++                "Injected latest SMS not observable before initialization deadline; "
++                + ("inbox empty" if latest is None else "latest sender/body mismatch")
++            )
++        time.sleep(0.25)
++
++
+ class SimpleSmsSend(sms_validators.SimpleSMSSendSms):
+     """Task for checking an SMS was sent."""
+ 
+@@ -99,17 +126,10 @@
+ 
+         adb_utils.enable_headsup_notifications(env.controller)
+ 
+-        most_recent = sms_validators.parse_message(
+-            self._get_received_messages(env.controller)[0]
+-        )
+-        if (
+-            most_recent["address"] != self.params["number"]
+-            and most_recent["message"] != most_recent_message
+-        ):
+-            raise ValueError(
+-                "Unexpected initial state - most recent message is not what is"
+-                " expected."
+-            )
++        _wait_for_latest_received_message(
++            env.controller, self.params["number"], most_recent_message
++        )
++
+ 
+ 
+ class SimpleSmsReply(sms_validators.SimpleSMSSendSms):
+--- a/run.py
++++ b/run.py
+@@ -21,6 +21,7 @@
+ """
+ 
+ import os
++import copy
+ 
+ # ---- Reduce noisy gRPC C++/absl logs (must be set BEFORE importing grpc/android_world) ----
+ # These messages often look like:
+@@ -248,6 +249,13 @@
+             model_base_url=_MODEL_BASE_URL.value,
+             model_api_key=_MODEL_API_KEY.value,
+             model_name=_MODEL_NAME.value,
++            # Qwen3.5 is served through its OpenAI-compatible native
++            # tool-calling interface.  XML remains an explicit legacy
++            # compatibility option only; it must never be the implicit
++            # benchmark default.
++            qwen35_tool_call_mode=os.environ.get(
++                "QWEN35_TOOL_CALL_MODE", "native"
++            ),
+         )
+     elif _AGENT_NAME.value == "qwen25vl":
+         agent = seeact_v.Qwen25VL(
+@@ -283,6 +291,21 @@
+     )
+     n_task_combinations = _N_TASK_COMBINATIONS.value
+     task_registry = registry.TaskRegistry()
++    android_temporal_updates = os.environ.get("DUPLEXBENCH_ANDROID_TEMPORAL_UPDATES")
++    if android_temporal_updates:
++        import importlib
++        import json
++
++        with open(android_temporal_updates, encoding="utf-8") as handle:
++            temporal_rows = json.load(handle).get("updates", [])
++        available = task_registry.ANDROID_TASK_REGISTRY
++        for row in temporal_rows:
++            for name in (row.get("initial_task"), row.get("latest_task")):
++                if not name or name in available or "." not in name:
++                    continue
++                module_name, class_name = name.rsplit(".", 1)
++                task_class = getattr(importlib.import_module(module_name), class_name)
++                available[name] = task_class
+ 
+     if _TASK_CLASS.value in (1, 2, 3):
+         all_tasks = list(task_registry.get_registry(family=_SUITE_FAMILY.value))
+@@ -299,6 +322,43 @@
+         use_identical_params=_FIXED_TASK_SEED.value,
+     )
+     suite.suite_family = _SUITE_FAMILY.value
++    android_l4_pairs = os.environ.get("DUPLEXBENCH_ANDROID_L4_PAIRS")
++    if android_l4_pairs:
++        from duplexbench_l0_l5.platforms.androidworld.l4_official import build_joint_suite
++
++        suite = build_joint_suite(suite, android_l4_pairs)
++    if android_temporal_updates:
++        from duplexbench_l0_l5.platforms.androidworld.l4_official import build_temporal_update_suite
++
++        suite = build_temporal_update_suite(suite, android_temporal_updates)
++    android_l3_episode_spec = os.environ.get("DUPLEXBENCH_EPISODE_SPEC")
++    if android_l3_episode_spec and _SUITE_FAMILY.value == "android_world":
++        import json
++
++        from duplexbench_l0_l5.platforms.androidworld.l3_native_fixtures import (
++            apply_l3_native_fixture,
++        )
++
++        with open(android_l3_episode_spec, encoding="utf-8") as handle:
++            l3_document = json.load(handle)
++        l3_episodes = l3_document.get("episodes", {})
++        for _task_name, instances in suite.items():
++            for instance_index, instance in enumerate(instances):
++                instance_key = f"{instance.name}_{instance_index}"
++                episode = l3_episodes.get(instance_key, l3_episodes.get(instance.name))
++                if not isinstance(episode, dict):
++                    continue
++                episode = copy.deepcopy(episode)
++                runtime_contract = episode.get("runtime_contract", {})
++                if runtime_contract.get("instruction_source") == "official_task_instance":
++                    episode["base_instruction"] = instance.goal
++                    episode.setdefault("base_task", {})["intent"] = instance.goal
++                instance._duplexbench_l3_episode = episode
++                if not runtime_contract.get("native_state_binding"):
++                    continue
++                binding = apply_l3_native_fixture(instance, episode)
++                instance._duplexbench_l3_episode = episode
++                instance._duplexbench_l3_native_binding = binding
+     # n_task_combinations = _N_TASK_COMBINATIONS.value
+     # task_registry = registry.TaskRegistry()
+     # suite = suite_utils.create_suite(
+@@ -323,6 +383,9 @@
+     else:
+         checkpoint_dir = checkpointer_lib.create_run_directory(_OUTPUT_PATH.value)
+ 
++    # Keep evaluator backfill aligned with the actual CLI-selected directory.
++    os.environ["ANDROIDWORLD_CHECKPOINT_DIR"] = checkpoint_dir
++
+     print(
+         f"Starting eval with agent {_AGENT_NAME.value} and writing to"
+         f" {checkpoint_dir}"

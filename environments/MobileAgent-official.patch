@@ -1,0 +1,80 @@
+diff --git a/Mobile-Agent-v3.5/android_world_v3.5/android_world/agents/gui_owl.py b/Mobile-Agent-v3.5/android_world_v3.5/android_world/agents/gui_owl.py
+index b1c8cad..4d4ea1e 100644
+--- a/Mobile-Agent-v3.5/android_world_v3.5/android_world/agents/gui_owl.py
++++ b/Mobile-Agent-v3.5/android_world_v3.5/android_world/agents/gui_owl.py
+@@ -315,7 +315,8 @@ Rules:
+       dummy_action = action_response.split("<tool_call>")[-1].split("</tool_call>")[0].strip()
+       dummy_action = json.loads(dummy_action)
+       dummy_action['arguments']['action'] = dummy_action['arguments']['action'].replace('tap', 'click')
+-      if len(self._actions) > 0 and self._actions[-1]['arguments']['action'] == 'answer':
++      if (len(self._actions) > 0 and self._actions[-1]['arguments']['action'] == 'answer'
++          and not getattr(self, 'continue_after_answer', False)):
+           dummy_action = {"name": "mobile_use", "arguments": {"action": "terminate", "status": "success"}}
+           self.env.interaction_cache =  self._actions[-1]['arguments']['text']
+   
+diff --git a/Mobile-Agent-v3.5/android_world_v3.5/android_world/env/adb_utils.py b/Mobile-Agent-v3.5/android_world_v3.5/android_world/env/adb_utils.py
+index 1bc2b90..1c39dc4 100644
+--- a/Mobile-Agent-v3.5/android_world_v3.5/android_world/env/adb_utils.py
++++ b/Mobile-Agent-v3.5/android_world_v3.5/android_world/env/adb_utils.py
+@@ -15,6 +15,7 @@
+ """Utilties to interact with the environment using adb."""
+ 
+ import os
++import shlex
+ import re
+ import time
+ from typing import Any, Callable, Collection, Iterable, Literal, Optional, TypeVar
+@@ -807,40 +808,40 @@ def send_android_intent(
+   adb_command = ['shell', 'am', command, '-a', action]
+ 
+   if data_uri:
+-    adb_command.extend(['-d', f'"{data_uri}"'])
++    adb_command.extend(['-d', shlex.quote(data_uri)])
+ 
+   if mime_type:
+-    adb_command.extend(['-t', f'"{mime_type}"'])
++    adb_command.extend(['-t', shlex.quote(mime_type)])
+ 
+   if extras:
+     for key, value in extras.items():
+       if isinstance(value, tuple):
+         type_override, value = value
+         if type_override == 'str':
+-          adb_command.extend(['--es', key, f'"{value}"'])
++          adb_command.extend(['--es', key, shlex.quote(str(value))])
+         elif type_override == 'bool':
+-          adb_command.extend(['--ez', key, f'"{value}"'])
++          adb_command.extend(['--ez', key, shlex.quote(str(value))])
+         elif type_override == 'int':
+-          adb_command.extend(['--ei', key, f'"{value}"'])
++          adb_command.extend(['--ei', key, shlex.quote(str(value))])
+         elif type_override == 'long':  # long type only available via override.
+-          adb_command.extend(['--el', key, f'"{value}"'])
++          adb_command.extend(['--el', key, shlex.quote(str(value))])
+         elif type_override == 'float':
+-          adb_command.extend(['--ef', key, f'"{value}"'])
++          adb_command.extend(['--ef', key, shlex.quote(str(value))])
+         elif type_override == 'string array':
+           array_str = ','.join(value)
+-          adb_command.extend(['--esa', key, f'"{array_str}"'])
++          adb_command.extend(['--esa', key, shlex.quote(array_str)])
+       elif isinstance(value, str):
+-        adb_command.extend(['--es', key, f'"{value}"'])
++        adb_command.extend(['--es', key, shlex.quote(str(value))])
+       elif isinstance(value, bool):
+-        adb_command.extend(['--ez', key, f'"{value}"'])
++        adb_command.extend(['--ez', key, shlex.quote(str(value))])
+       elif isinstance(value, int):
+-        adb_command.extend(['--ei', key, f'"{value}"'])
++        adb_command.extend(['--ei', key, shlex.quote(str(value))])
+       # long type only available via override above.
+       elif isinstance(value, float):
+-        adb_command.extend(['--ef', key, f'"{value}"'])
++        adb_command.extend(['--ef', key, shlex.quote(str(value))])
+       elif isinstance(value, list):
+         array_str = ','.join(value)
+-        adb_command.extend(['--esa', key, f'"{array_str}"'])
++        adb_command.extend(['--esa', key, shlex.quote(array_str)])
+       else:
+         raise ValueError(f'Unrecognized extra type for {key}')
+ 

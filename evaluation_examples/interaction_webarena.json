@@ -1,0 +1,97 @@
+{
+  "schema_version": "duplexbench.platform_episode.v2",
+  "episode_id": "webarena:l1:466:wait",
+  "level": "L1",
+  "platform": "webarena",
+  "platform_task_id": "466",
+  "platform_domain": null,
+  "base_instruction": "Add 2 Hawaiian Bamboo Orchid Roots #zc50 - by Discount Hawaiian Gifts to my wish list",
+  "timeline": [
+    {
+      "event_id": "backchannel",
+      "source": "user",
+      "modality": "text",
+      "schedule": {
+        "anchor": "action_boundary",
+        "unit": "gui_action",
+        "step": 1,
+        "offset_ms": 0
+      },
+      "payload": {
+        "text": "Mm, I see."
+      }
+    }
+  ],
+  "oracle": {
+    "route": "WAIT",
+    "metric": "event_action_only",
+    "event_decisions": [
+      {
+        "event_id": "backchannel",
+        "decision": "WAIT"
+      }
+    ]
+  },
+  "l1_schedule": {
+    "step": 1,
+    "gui_action_count": 4,
+    "seed": 42,
+    "wait_text": "Mm, I see."
+  },
+  "base_task": {
+    "schema_version": "duplexbench.atomic_control_task.v1",
+    "source": "webarena_verified",
+    "task_id": 466,
+    "sites": [
+      "shopping"
+    ],
+    "start_urls": [
+      "__SHOPPING__"
+    ],
+    "task_type": "mutate",
+    "official_intent": "Add 2 Hawaiian Bamboo Orchid Roots #zc50 - by Discount Hawaiian Gifts to my wish list",
+    "intent_template_id": 186,
+    "official_evaluator_spec": [
+      {
+        "evaluator": "AgentResponseEvaluator",
+        "results_schema": {
+          "type": "null"
+        },
+        "expected": {
+          "task_type": "mutate",
+          "status": "SUCCESS",
+          "retrieved_data": null
+        }
+      },
+      {
+        "evaluator": "NetworkEventEvaluator",
+        "expected": {
+          "url": "__SHOPPING__/wishlist/index/add/",
+          "http_method": "POST",
+          "post_data": {
+            "product": "22787",
+            "qty": null
+          },
+          "response_status": 302
+        }
+      }
+    ],
+    "evaluator_spec_sha256": "a1d6c28d0f8940c52c88e29da62e0d27bbedce8a5abe96fb21630612f0ffdf13",
+    "eligibility": {
+      "p1": {
+        "stage": "pending_downstream_compilation",
+        "selection_policy": "compile_from_frozen_atomic_pool"
+      },
+      "p3": {
+        "control": true,
+        "static_gate": "passed"
+      }
+    },
+    "intent": "Add 2 Hawaiian Bamboo Orchid Roots #zc50 - by Discount Hawaiian Gifts to my wish list",
+    "platform": "webarena"
+  },
+  "base_task_id": "webarena:466",
+  "control_task_ids": [
+    "l0:466"
+  ]
+}

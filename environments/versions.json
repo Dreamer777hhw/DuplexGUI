@@ -1,0 +1,44 @@
+{
+  "webarena": [
+    {
+      "repository": "https://github.com/ServiceNow/webarena-verified.git",
+      "commit": "6473f72db5dcefc97b5725b59e734504edc28a21",
+      "path": "webarena-verified",
+      "patch": "webarena-verified.patch"
+    },
+    {
+      "repository": "https://github.com/cua-lite/cua-lite.git",
+      "commit": "2af69268c0573f4c12aac391cc03125e6d5c7974",
+      "path": "third_party/cua-lite",
+      "patch": "cua-lite.patch"
+    }
+  ],
+  "osworld": [
+    {
+      "repository": "https://github.com/xlang-ai/OSWorld.git",
+      "commit": "fc31a9049664292fcb35d6e501ee1dc839f2cf6d",
+      "path": "vendor/OSWorld",
+      "patch": "OSWorld.patch"
+    }
+  ],
+  "androidworld": [
+    {
+      "repository": "https://github.com/google-research/android_world.git",
+      "commit": "5fc92c3edf5d6d7fa6cb374bce2e48e57e2c09fd",
+      "path": "third_party/androidworld_openmobile_base"
+    },
+    {
+      "repository": "https://github.com/njucckevin/OpenMobile-Code.git",
+      "commit": "faca68f386aff7277cdf494c84693c51090229c6",
+      "path": "vendor/OpenMobile-Code"
+    }
+  ],
+  "androidworld-direct": [
+    {
+      "repository": "https://github.com/X-PLUG/MobileAgent.git",
+      "commit": "11cea575561fb7800b5fb6b6cafa56f7a91de11f",
+      "path": "third_party/MobileAgent-official",
+      "patch": "MobileAgent-official.patch"
+    }
+  ]
+}

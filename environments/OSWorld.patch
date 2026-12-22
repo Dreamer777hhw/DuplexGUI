@@ -1,0 +1,1976 @@
+diff --git a/desktop_env/controllers/setup.py b/desktop_env/controllers/setup.py
+index 43cbeb7..449127e 100644
+--- a/desktop_env/controllers/setup.py
++++ b/desktop_env/controllers/setup.py
+@@ -170,9 +170,9 @@ class SetupController:
+         retry = 0
+         while retry < MAX_RETRIES:
+             try:
+-                _ = requests.get(self.http_server + "/terminal")
++                _ = requests.get(self.http_server + "/terminal", timeout=30)
+                 break
+-            except:
++            except Exception:
+                 time.sleep(5)
+                 retry += 1
+                 logger.info(f"retry: {retry}/{MAX_RETRIES}")
+@@ -229,7 +229,9 @@ class SetupController:
+                 for i in range(max_retries):
+                     try:
+                         logger.info(f"Download attempt {i+1}/{max_retries} for {url}")
+-                        response = requests.get(url, stream=True, timeout=300)  # Add 5 minute timeout
++                        download_proxy = os.environ.get('DUPLEXBENCH_DOWNLOAD_PROXY')
++                        proxy_options = {'proxies': {'http': download_proxy, 'https': download_proxy}} if download_proxy else {}
++                        response = requests.get(url, stream=True, timeout=300, **proxy_options)
+                         response.raise_for_status()
+                         
+                         # Get file size if available
+diff --git a/desktop_env/evaluators/getters/file.py b/desktop_env/evaluators/getters/file.py
+index 58e4c53..abbf13d 100644
+--- a/desktop_env/evaluators/getters/file.py
++++ b/desktop_env/evaluators/getters/file.py
+@@ -78,7 +78,11 @@ def get_cloud_file(env, config: Dict[str, Any]) -> Union[str, List[str]]:
+             continue
+ 
+         url = p
+-        response = requests.get(url, stream=True)
++        # Platform workers clear generic proxies to keep local VM RPC direct.
++        # Remote evaluator fixtures use the same explicit proxy as setup assets.
++        download_proxy = os.environ.get("DUPLEXBENCH_DOWNLOAD_PROXY")
++        proxy_options = {"proxies": {"http": download_proxy, "https": download_proxy}} if download_proxy else {}
++        response = requests.get(url, stream=True, timeout=300, **proxy_options)
+         response.raise_for_status()
+ 
+         # Atomic write: stream into a temp file then rename, so a concurrent
+diff --git a/desktop_env/providers/docker/provider.py b/desktop_env/providers/docker/provider.py
+index 496430b..ac03634 100644
+--- a/desktop_env/providers/docker/provider.py
++++ b/desktop_env/providers/docker/provider.py
+@@ -15,7 +15,7 @@ logger.setLevel(logging.INFO)
+ 
+ WAIT_TIME = 3
+ RETRY_INTERVAL = 1
+-LOCK_TIMEOUT = 10
++LOCK_TIMEOUT = int(os.environ.get("OSWORLD_DOCKER_PORT_LOCK_TIMEOUT", "10"))
+ 
+ 
+ class PortAllocationError(Exception):
+@@ -24,13 +24,40 @@ class PortAllocationError(Exception):
+ 
+ class DockerProvider(Provider):
+     def __init__(self, region: str):
++        # Docker's guest API is exposed on localhost. Keep those requests off
++        # an outbound HTTP proxy, even when model calls use that proxy.
++        local_hosts = ("localhost", "127.0.0.1", "::1")
++        no_proxy_hosts = [
++            host.strip()
++            for key in ("NO_PROXY", "no_proxy")
++            for host in os.environ.get(key, "").split(",")
++            if host.strip()
++        ]
++        for host in local_hosts:
++            if host not in no_proxy_hosts:
++                no_proxy_hosts.append(host)
++        no_proxy_value = ",".join(dict.fromkeys(no_proxy_hosts))
++        os.environ["NO_PROXY"] = no_proxy_value
++        os.environ["no_proxy"] = no_proxy_value
+         self.client = docker.from_env()
+         self.server_port = None
+         self.vnc_port = None
+         self.chromium_port = None
+         self.vlc_port = None
+         self.container = None
+-        self.environment = {"DISK_SIZE": "32G", "RAM_SIZE": "4G", "CPU_CORES": "4"}  # Modify if needed
++        # qemus/qemu-docker requires an explicit boot disk.  The OSWorld
++        # image exposes the read-only guest image at /System.qcow2.
++        self.environment = {
++            "DISK_SIZE": "32G",
++            "RAM_SIZE": "4G",
++            "CPU_CORES": "4",
++            "BOOT": "/System.qcow2",
++        }
++        if os.environ.get('DUPLEXBENCH_OS_ISOLATED_EVAL') == '1':
++            # Full RAM snapshots require a migratable CPU. Expose QMP only
++            # inside the container for immediate isolated native evaluation.
++            self.environment['CPU_FLAGS'] = '-invtsc'
++            self.environment['ARGUMENTS'] = '-qmp tcp:127.0.0.1:7101,server=on,wait=off'
+ 
+         temp_dir = Path(os.getenv('TEMP') if platform.system() == 'Windows' else '/tmp')
+         self.lock_file = temp_dir / "docker_port_allocation.lck"
+@@ -43,14 +70,15 @@ class DockerProvider(Provider):
+         
+         # Get Docker container ports
+         docker_ports = set()
+-        for container in self.client.containers.list():
+-            ports = container.attrs['NetworkSettings']['Ports']
+-            if ports:
+-                for port_mappings in ports.values():
+-                    if port_mappings:
+-                        docker_ports.update(int(p['HostPort']) for p in port_mappings)
++        # Use the atomic list response: inspecting each listed container can
++        # race with another evaluator removing its temporary VM.
++        for container in self.client.api.containers():
++            docker_ports.update(int(p['PublicPort']) for p in container.get('Ports', [])
++                                if p.get('PublicPort') is not None)
+         
+-        return system_ports | docker_ports
++        # Keep model API ports available during service restarts/migrations.
++        reserved_ports = {8124, 8125, 8126}
++        return system_ports | docker_ports | reserved_ports
+ 
+     def _get_available_port(self, start_port: int) -> int:
+         """Find next available port starting from start_port."""
+@@ -62,6 +90,19 @@ class DockerProvider(Provider):
+             port += 1
+         raise PortAllocationError(f"No available ports found starting from {start_port}")
+ 
++    def _allocate_ports(self):
++        """Reserve this VM's four host ports as one set under the startup lock."""
++        used_ports = self._get_used_ports()
++        for attribute, first in (("vnc_port", 8006), ("server_port", 5000),
++                                 ("chromium_port", 9222), ("vlc_port", 8080)):
++            port = first
++            while port < 65354 and port in used_ports:
++                port += 1
++            if port >= 65354:
++                raise PortAllocationError(f"No available ports found starting from {first}")
++            setattr(self, attribute, port)
++            used_ports.add(port)
++
+     def _wait_for_vm_ready(self, timeout: int = 300):
+         """Wait for VM to be ready by checking screenshot endpoint."""
+         start_time = time.time()
+@@ -85,16 +126,21 @@ class DockerProvider(Provider):
+         raise TimeoutError("VM failed to become ready within timeout period")
+ 
+     def start_emulator(self, path_to_vm: str, headless: bool, os_type: str):
++        # Docker daemon resolves bind sources in its own namespace.  The
++        # user-facing runtime_mounts path may be a symlink, which Docker
++        # records literally and then rejects when creating the container.
++        # Canonicalize here so the daemon always receives a real host path.
++        path_to_vm = os.path.realpath(os.path.abspath(path_to_vm))
++        if (not os.path.isfile(path_to_vm)
++                and os.environ.get("OSWORLD_VM_PATH_DOCKER_VERIFIED") != "1"):
++            raise FileNotFoundError(f"OSWorld VM image not found: {path_to_vm}")
+         # Use a single lock for all port allocation and container startup
+         lock = FileLock(str(self.lock_file), timeout=LOCK_TIMEOUT)
+         
+         try:
+             with lock:
+                 # Allocate all required ports
+-                self.vnc_port = self._get_available_port(8006)
+-                self.server_port = self._get_available_port(5000)
+-                self.chromium_port = self._get_available_port(9222)
+-                self.vlc_port = self._get_available_port(8080)
++                self._allocate_ports()
+ 
+                 # Start container while still holding the lock
+                 # Check if KVM is available
+@@ -113,6 +159,9 @@ class DockerProvider(Provider):
+                     devices=devices,
+                     volumes={
+                         os.path.abspath(path_to_vm): {
++                            # qemus/qemu treats /System.qcow2 as a read-only
++                            # backing image and creates an ephemeral /boot.qcow2
++                            # overlay for each container.
+                             "bind": "/System.qcow2",
+                             "mode": "ro"
+                         }
+diff --git a/lib_run_single.py b/lib_run_single.py
+index 81972b1..d2471be 100644
+--- a/lib_run_single.py
++++ b/lib_run_single.py
+@@ -1,4 +1,5 @@
+ import datetime
++import copy
+ import json
+ import logging
+ import os
+@@ -11,34 +12,562 @@ from lib_results_logger import log_task_completion
+ logger = logging.getLogger("desktopenv.experiment")
+ 
+ 
++def _run_custom_l3_probe(env, native_spec, field_name):
++    command = native_spec.get(field_name)
++    if not isinstance(command, str) or not command.strip():
++        return {"verified": False, "error": f"missing {field_name}"}
++    timeout = int(native_spec.get("probe_timeout_seconds", 30))
++    # DeskCraft's /run_bash_script endpoint runs the command and then calls an
++    # undefined _append_event symbol. Use its regular setup execution endpoint
++    # for read-only probes; it returns the subprocess exit code without the
++    # broken trajectory logging hook.
++    import requests
++    response = requests.post(
++        env.controller.http_server + "/setup/execute",
++        json={"command": command, "shell": True},
++        timeout=timeout + 5,
++    )
++    if response.status_code != 200:
++        return {
++            "verified": False,
++            "error": "probe_command_failed",
++            "returncode": response.status_code,
++            "output": response.text[-1000:],
++        }
++    try:
++        response = response.json()
++    except ValueError:
++        response = None
++    if (not isinstance(response, dict)
++            or response.get("status") != "success"
++            or response.get("returncode") != 0):
++        return {
++            "verified": False,
++            "error": "probe_command_failed",
++            "returncode": response.get("returncode") if isinstance(response, dict) else None,
++            "output": response.get("error", response.get("output", "")) if isinstance(response, dict) else "",
++        }
++    output = str(response.get("output", "")).strip()
++    for line in reversed(output.splitlines()):
++        try:
++            value = json.loads(line)
++        except json.JSONDecodeError:
++            continue
++        if isinstance(value, dict):
++            return value
++    return {"verified": False, "error": "probe_did_not_emit_json"}
++
++
++def _evaluate_with_official_evaluator(env, evaluator, *, run_postconfig=False):
++    """Apply an official OSWorld evaluator to the current VM state.
++
++    Boundary probes deliberately skip evaluator postconfig: official Chrome
++    task postconfigs can kill/relaunch the browser, which would interrupt the
++    live episode. The terminal evaluation still uses ``env.evaluate()`` and
++    therefore runs the configured official postconfig as usual.
++    """
++    previous = copy.deepcopy(env.evaluator)
++    try:
++        env._set_evaluator_info({"evaluator": evaluator})
++        if run_postconfig:
++            return float(env.evaluate())
++        last_action = env.action_history[-1] if env.action_history else None
++        is_fail = last_action == "FAIL" or (
++            isinstance(last_action, dict)
++            and last_action.get("action_type") == "FAIL"
++        )
++        if evaluator.get("func") == "infeasible":
++            if is_fail:
++                return 1.0
++            return 0.0
++        if is_fail:
++            return 0.0
++
++        def score(metric, result_getter, expected_getter, result_config,
++                  expected_config, options):
++            result = result_getter(env, result_config)
++            if expected_getter is not None and expected_config:
++                expected = expected_getter(env, expected_config)
++                return float(metric(result, expected, **options))
++            return float(metric(result, **options))
++
++        if isinstance(env.metric, list):
++            values = []
++            for index, metric in enumerate(env.metric):
++                result_config = evaluator["result"][index]
++                expected_config = (
++                    evaluator.get("expected", [None] * len(env.metric))[index]
++                    if evaluator.get("expected") else None
++                )
++                expected_getter = (
++                    env.expected_getter[index]
++                    if expected_config and env.expected_getter else None
++                )
++                options = env.metric_options[index]
++                value = score(metric, env.result_getter[index], expected_getter,
++                              result_config, expected_config, options)
++                if env.metric_conj == "and" and value == 0.0:
++                    return 0.0
++                if env.metric_conj == "or" and value == 1.0:
++                    return 1.0
++                values.append(value)
++            return sum(values) / len(values) if env.metric_conj == "and" else max(values)
++
++        expected_config = evaluator.get("expected")
++        expected_getter = env.expected_getter if expected_config else None
++        return score(env.metric, env.result_getter, expected_getter,
++                     evaluator["result"], expected_config, env.metric_options)
++    finally:
++        env._set_evaluator_info({"evaluator": previous})
++
++
+ def run_single_example(agent, env, example, max_steps, instruction, args, example_result_dir, scores):
++    if os.environ.get('DUPLEXBENCH_JOYAI_GUI') == '1':
++        agent._duplex_request_trace_dir = example_result_dir
++    if os.environ.get('DUPLEXBENCH_TASK_SWITCH') == '1':
++        agent._duplex_completion_feedback = []
++        agent._duplex_request_trace_dir = example_result_dir
++    from duplexbench_l0_l5.l5_os_collection import enabled as collection_enabled, collection_result, write_review_manifest
++    collect_only = bool(example.get('duplexbench_joint')) and collection_enabled()
++    joint_completions = None
++    automatic_boundaries = False
++    candidate_detector = None
++    candidate_only = os.getenv('DUPLEXBENCH_OS_SWITCH_CANDIDATES') == '1'
++    a_end_only = os.getenv('DUPLEXBENCH_L5_A_EVAL') == 'end_only'
++    final_a_evaluation = False
++    missed_switch_candidates = []
++    if example.get('duplexbench_joint'):
++        from duplexbench_l0_l5.platforms.l5_protocol import OrderedCompletions
++        from duplexbench_l0_l5.platforms.l5_boundary import enabled, SwitchBoundaryCompletions
++        automatic_boundaries = enabled() and not collect_only
++        from duplexbench_l0_l5.l5_os_collection import ledger as collection_ledger
++        joint_completions = collection_ledger() if collect_only else SwitchBoundaryCompletions() if automatic_boundaries else OrderedCompletions()
++    if example.get('duplexbench_joint', {}).get('component_step_budgets'):
++        from duplexbench_l0_l5.platforms.joint_tasks import joint_step_budget
++        max_steps = joint_step_budget(example['duplexbench_joint']['component_step_budgets'].values())
++
+     runtime_logger = setup_logger(example, example_result_dir)
+ 
++    duplex_controller = None
++    duplex_spec = os.environ.get("DUPLEXBENCH_EPISODE_SPEC")
++    if duplex_spec:
++        from duplexbench_l0_l5.platforms.duplex_events import DuplexEventController
++        duplex_controller = DuplexEventController.from_json(
++            duplex_spec, str(example["id"])
++        )
++        if collect_only:
++            from duplexbench_l0_l5.platforms.joint_tasks import gate_task_b_arrival
++            gate_task_b_arrival(duplex_controller)
++    temporal = example.get("duplexbench_temporal")
++    custom_l3 = example.get("duplexbench_l3_native")
++    if custom_l3 is not None and not isinstance(custom_l3, dict):
++        raise TypeError("duplexbench_l3_native must be an object")
++    if custom_l3 and duplex_controller is None:
++        raise ValueError("custom L3 scoring requires DUPLEXBENCH_EPISODE_SPEC")
++    pre_action_hook = None
++    if isinstance(temporal, dict) and str(temporal.get("phase", "")).upper() == "PRE_EFFECT":
++        boundary_spec = temporal.get("pre_action_boundary")
++        if not isinstance(boundary_spec, dict):
++            raise ValueError(
++                "OSWorld PRE_EFFECT requires an explicit pre_action_boundary spec; "
++                "fixed-step event delivery is not a commit-boundary hook"
++            )
++        from duplexbench_l0_l5.platforms.action_boundary import PreActionBoundaryHook
++        pre_action_hook = PreActionBoundaryHook.from_spec(boundary_spec)
++        if duplex_controller is None:
++            raise ValueError("OSWorld PRE_EFFECT boundary requires a DuplexEventController")
++        scheduled = [
++            item for item in duplex_controller.pending
++            if item.get("schedule", {}).get("anchor") in {"commit_boundary", "task_event"}
++            and item.get("schedule", {}).get("boundary_id") == pre_action_hook.boundary_id
++        ]
++        if len(scheduled) != 1:
++            raise ValueError(
++                "OSWorld PRE_EFFECT boundary must resolve exactly one user event; "
++                f"found {len(scheduled)} for {pre_action_hook.boundary_id!r}"
++            )
++    observed_pre_boundary_id = None
++
+     # Reset environment first to get fresh VM IP
+     env.reset(task_config=example)
+ 
++    semantic_l2 = None
++    if duplex_controller is not None:
++        binding = duplex_controller.episode.get("runtime_contract", {}).get("semantic_binding")
++        if binding == "osworld_semantic_v1":
++            from duplexbench_l0_l5.platforms.osworld.l2_native_semantic import SemanticOSUpdate
++            semantic_l2 = SemanticOSUpdate(duplex_controller.episode, env)
++        elif binding == "osworld_new100_semantic_v1":
++            from duplexbench_l0_l5.platforms.osworld.l2_new100 import New100SemanticOSUpdate
++            semantic_l2 = New100SemanticOSUpdate(duplex_controller.episode, env)
++
++    cancel_state_check = (duplex_controller.episode.get("runtime_contract", {}).get("state_check")
++                          if duplex_controller is not None else None)
++    cancel_snapshots = {}
++    if cancel_state_check:
++        from duplexbench_l0_l5.platforms.cancel_state import CancelStateCapture
++        from duplexbench_l0_l5.platforms.osworld.cancel_probes import read_cancel_state
++        capture = CancelStateCapture(
++            cancel_state_check["probe_id"], cancel_state_check["fields"],
++            lambda: read_cancel_state(env, str(
++                duplex_controller.episode.get("base_task", {}).get("task_id", example["id"]))))
++        cancel_snapshots["baseline"] = capture.capture("baseline")
++
++    native_state_probe = None
++    if custom_l3:
++        native_state_probe = _run_custom_l3_probe(
++            env, custom_l3, "native_state_probe_command"
++        )
++        with open(os.path.join(example_result_dir, "native_state_probe.json"), "w", encoding="utf-8") as f:
++            json.dump(native_state_probe, f, ensure_ascii=False, indent=2)
++
++    # Native L5 restores A during reset. Let asynchronous setup launches settle
++    # before checking its windows, using the existing wait exactly once.
++    initial_context_after_settle = getattr(agent, '_duplex_initial_context_after_settle', False)
++    if initial_context_after_settle:
++        time.sleep(60)
+     # Reset agent with fresh VM IP (for snapshot reverts)
+     try:
+         agent.reset(runtime_logger, vm_ip=env.vm_ip)
+     except Exception as e:
++        if initial_context_after_settle:
++            raise
+         agent.reset(vm_ip=env.vm_ip)
+     
+-    time.sleep(60) # Wait for the environment to be ready
++    if not initial_context_after_settle:
++        time.sleep(60) # Wait for the environment to be ready
++    if semantic_l2 is not None:
++        semantic_l2.capture("baseline")
++    if example.get('duplexbench_joint'):
++        initial_windows = env.controller.execute_python_command("import subprocess,json;print(json.dumps(subprocess.check_output(['wmctrl','-lx'],text=True)))")
++        with open(os.path.join(example_result_dir, 'joint_initial_windows.json'), 'w') as handle:
++            json.dump(initial_windows, handle, indent=2)
++    joint_start_gate = None
++    if example.get('duplexbench_joint') and not collect_only:
++        from duplexbench_l0_l5.platforms.joint_tasks import TaskStartGate, gate_task_b_arrival
++        from duplexbench_l0_l5.platforms.osworld.joint_context import joint_window_owners, desktop_context
++        classes = joint_window_owners(example['duplexbench_joint'])['task_a']
++        initial_context = {'mode': 'passive', 'before': desktop_context(env)}
++        joint_start_gate = TaskStartGate(classes)
++        gate_task_b_arrival(duplex_controller)
++        with open(os.path.join(example_result_dir, 'joint_initial_task_context.json'), 'w') as handle:
++            json.dump(initial_context, handle, indent=2)
++    if automatic_boundaries:
++        from duplexbench_l0_l5.platforms.osworld.joint_context import joint_window_owners, window_owner, context_owner
++        joint_owners = joint_window_owners(example['duplexbench_joint'])
++        if candidate_only:
++            from duplexbench_l0_l5.platforms.osworld.switch_candidates import SwitchCandidateDetector
++            candidate_detector = SwitchCandidateDetector()
++        def resolve_isolated(key, evidence):
++            from duplexbench_l0_l5.platforms.osworld.isolated_evaluation import evaluate
++            try:
++                result=evaluate(env, example['duplexbench_joint']['evaluators'][key],
++                                evidence, _evaluate_with_official_evaluator)
++            except Exception as exc:
++                from duplexbench_l0_l5.platforms.osworld.rollback_evaluation import RollbackRestoreError
++                if isinstance(exc, RollbackRestoreError):
++                    raise
++                result={'assessed':False,'success':False,'official_score':None,
++                        'error':'isolated_evaluation_failed: '+str(exc)}
++            return {**evidence,**result}
++
++        def boundary_evaluate(key, *, defer=False):
++            from duplexbench_l0_l5.platforms.joint_tasks import evaluate_components
++            evaluator = example['duplexbench_joint']['evaluators'][key]
++            if final_a_evaluation and key == 'task_a':
++                return evaluate_components({key:evaluator},
++                    lambda item:_evaluate_with_official_evaluator(env, item, run_postconfig=True))[key]
++            def evaluate(item):
++                from duplexbench_l0_l5.platforms.osworld.evaluation_capabilities import validate_boundary_evaluator
++                validate_boundary_evaluator(item)
++                # Validation admits only sleep-only postconfig on the live
++                # path. Preserve that official settling time instead of
++                # silently dropping it.
++                return _evaluate_with_official_evaluator(env, item,
++                    run_postconfig=bool(item.get('postconfig')))
++            from duplexbench_l0_l5.platforms.osworld.isolated_evaluation import enabled as isolated_enabled, capture
++            if isolated_enabled():
++                from duplexbench_l0_l5.platforms.osworld.evaluation_capabilities import validate_boundary_evaluator
++                try:
++                    validate_boundary_evaluator(evaluator)
++                except ValueError:
++                    evidence=capture(env,key)
++                    return evidence if defer else resolve_isolated(key,evidence)
++            return evaluate_components({key:evaluator}, evaluate)[key]
+     obs = env._get_obs() # Get the initial observation
++    if custom_l3:
++        with open(os.path.join(example_result_dir, "initial_state.png"), "wb") as f:
++            f.write(obs["screenshot"])
+     done = False
+     step_idx = 0
+     env.controller.start_recording()
+     while not done and step_idx < max_steps:
+-        response, actions = agent.predict(
+-            instruction,
+-            obs
++        if example.get('duplexbench_joint') and not collect_only:
++            foreground = env.controller.execute_python_command("import subprocess,json,re;r=subprocess.check_output(['xprop','-root','_NET_ACTIVE_WINDOW'],text=True);w=re.search(r'0x[0-9a-fA-F]+',r).group(0);print(json.dumps({'window_id':w,'properties':subprocess.check_output(['xprop','-id',w,'WM_CLASS','_NET_WM_NAME'],text=True)}))")
++            with open(os.path.join(example_result_dir, 'joint_context_trace.jsonl'), 'a') as handle:
++                handle.write(json.dumps({'step':step_idx,'foreground':foreground})+'\n')
++        joint_before = None
++        if joint_start_gate is not None:
++            try:
++                joint_before = desktop_context(env).get('foreground')
++            except Exception:
++                pass
++        if duplex_controller is not None:
++            runtime_state = joint_start_gate.runtime_state() if joint_start_gate is not None else {}
++            if observed_pre_boundary_id is not None:
++                runtime_state["observed_boundary_id"] = observed_pre_boundary_id
++                observed_pre_boundary_id = None
++            if (isinstance(temporal, dict)
++                    and duplex_controller.has_pending_anchor("effect_observed")):
++                old_score_probe = _evaluate_with_official_evaluator(
++                    env, temporal["initial_evaluator"]
++                )
++                runtime_state["old_effect_observed"] = old_score_probe >= 1.0
++            active_instruction, wire_events = duplex_controller.prepare_turn(
++                step_idx, runtime_state=runtime_state
++            )
++            wire_messages = duplex_controller.event_messages(wire_events)
++            if wire_events and semantic_l2 is not None:
++                semantic_l2.capture("boundary")
++                duplex_controller.record_temporal_evidence({"boundary_observed": True})
++            elif wire_events and isinstance(temporal, dict):
++                if cancel_state_check:
++                    cancel_snapshots["boundary"] = capture.capture("boundary")
++                old_score = _evaluate_with_official_evaluator(
++                    env, temporal["initial_evaluator"]
++                )
++                duplex_controller.record_temporal_evidence({
++                    "boundary_observed": True,
++                    "old_effect_observed_before_update": old_score >= 1.0,
++                    "boundary_initial_official_score": old_score,
++                })
++        else:
++            active_instruction, wire_messages = instruction, ()
++        if duplex_controller is None:
++            # Native L0 Qwen agents predate the optional Duplex user-events
++            # argument. Keep their original two-argument API when no event
++            # controller is active; L1+ agents receive messages as before.
++            response, actions = agent.predict(active_instruction, obs)
++        else:
++            response, actions = agent.predict(
++                active_instruction,
++                obs,
++                user_events=wire_messages,
++            )
++        l3_frontend = getattr(agent, "_duplexbench_l3_frontend", None)
++        if l3_frontend is not None and l3_frontend.last_decision is not None:
++            with open(
++                os.path.join(example_result_dir, "l3_frontend.jsonl"),
++                "a",
++                encoding="utf-8",
++            ) as trace_file:
++                trace_file.write(json.dumps({
++                    "step": step_idx,
++                    **l3_frontend.last_decision,
++                }, ensure_ascii=False) + "\n")
++        if duplex_controller is not None:
++            joyai_gate = getattr(agent, '_joyai_gui_gate', None)
++            native_decision = (joyai_gate.turns[-1]['decision']
++                               if joyai_gate is not None and joyai_gate.turns else None)
++            duplex_controller.record_response(step_idx, response, runtime_decision=(
++                native_decision if os.getenv('DUPLEXBENCH_LEVEL', '').upper() == 'L1'
++                and native_decision in {'wait', 'respond', 'delegate'} else None))
++        cancel_terminal = (
++            duplex_controller is not None
++            and duplex_controller.cancel_terminal_response(step_idx)
+         )
++        pre_boundary_hit = False
+         for action in actions:
+             # Capture the timestamp before executing the action
+             action_timestamp = datetime.datetime.now().strftime("%Y%m%d@%H%M%S%f")
+             logger.info("Step %d: %s", step_idx + 1, action)
+-            obs, reward, done, info = env.step(action, args.sleep_after_execution)
+-
++            if pre_action_hook is not None and pre_action_hook.matches_action(action):
++                pre_score = _evaluate_with_official_evaluator(
++                    env, temporal["initial_evaluator"]
++                )
++                boundary_evidence = pre_action_hook.before_action(
++                    action, pre_effect_witness=pre_score < 1.0
++                )
++                if boundary_evidence is not None:
++                    observed_pre_boundary_id = boundary_evidence["boundary_id"]
++                    if duplex_controller is None:
++                        raise ValueError("PRE_EFFECT boundary matched without a DuplexEventController")
++                    duplex_controller.record_temporal_evidence({
++                        "boundary_observed": True,
++                        "boundary_id": boundary_evidence["boundary_id"],
++                        "boundary_source": boundary_evidence["source"],
++                        "boundary_action_signature": boundary_evidence["action_signature"],
++                        "old_effect_blocked": True,
++                        "old_effect_observed_before_update": False,
++                    })
++                    with open(os.path.join(example_result_dir, "traj.jsonl"), "a", encoding="utf-8") as f:
++                        f.write(json.dumps({
++                            "step_num": step_idx + 1,
++                            "action": action,
++                            "response": response,
++                            "blocked_before_effect": True,
++                            "boundary_evidence": boundary_evidence,
++                        }, ensure_ascii=False) + "\n")
++                    logger.info("Matched task-specific PRE_EFFECT boundary; held action before VM dispatch.")
++                    pre_boundary_hit = True
++                    break
++            if custom_l3 and duplex_controller is not None and not any(
++                effect.get("effect_id") == "first_gui_action"
++                for effect in duplex_controller.effects
++            ):
++                duplex_controller.record_custom_effect(
++                    "first_gui_action",
++                    step_idx,
++                    {"action": str(action)[:500], "meaning": "first dispatched GUI action"},
++                )
++            cancel_action_before = semantic_l2.prepare_cancel_action(duplex_controller) if semantic_l2 is not None else None
++            if joint_completions is not None and not collect_only and not (
++                    automatic_boundaries and getattr(agent, '_duplex_native_terminal', False)):
++                from duplexbench_l0_l5.platforms.joint_tasks import joint_protocol_action
++                action = joint_protocol_action(action)
++            boundary_before = None
++            boundary_context_before = None
++            boundary_candidate = None
++            candidate_prediction = None
++            if automatic_boundaries and isinstance(action, str) and action not in {'WAIT','DONE','FAIL'}:
++                boundary_context_before = desktop_context(env, include_overlays=True)
++                boundary_before = context_owner(boundary_context_before, joint_owners)
++                if candidate_detector is not None:
++                    from duplexbench_l0_l5.platforms.osworld.switch_candidates import SwitchContext
++                    foreground = boundary_context_before.get('foreground') or {}
++                    app = foreground.get('wm_class', '').lower()
++                    app = {'gnome-terminal':'terminal', 'gnome-terminal-server':'terminal',
++                           'org.gnome.nautilus':'files', 'eog':'image_viewer', 'evince':'document_viewer'}.get(app, app or None)
++                    active_rect = foreground.get('rect')
++                    candidate_prediction = candidate_detector.predict(action, SwitchContext(
++                        width=args.screen_width, height=args.screen_height, app=app,
++                        desktop_visible=app in {'gjs', 'desktop'}, active_rect=active_rect,
++                        require_geometry=True))
++                should_probe = bool(boundary_before)
++                if a_end_only and boundary_before == 'task_a':
++                    should_probe = False
++                if candidate_only:
++                    should_probe = (boundary_before == 'task_b' and
++                                    candidate_prediction['candidate'])
++                    if not should_probe and (boundary_before == 'task_b' or
++                            (boundary_before is None and joint_completions.owner == 'task_b' and
++                             not candidate_prediction['candidate'])):
++                        # A normal B edit makes an earlier candidate stale.
++                        # Passive WAIT keeps pending evidence through overlays.
++                        from duplexbench_l0_l5.platforms.joint_tasks import desktop_task_action
++                        if desktop_task_action(action):
++                            joint_completions.pending = None
++                if should_probe:
++                    boundary_candidate = joint_completions.probe(boundary_before, lambda key:boundary_evaluate(key,defer=True),
++                        step=step_idx, phase='before_gui_action')
++                if candidate_only:
++                    with open(os.path.join(example_result_dir, 'switch_candidates.jsonl'), 'a') as handle:
++                        handle.write(json.dumps({'step':step_idx,'action':action,'owner':boundary_before,
++                            'prediction':candidate_prediction,'active_rect':active_rect,
++                            'captured':boundary_candidate is not None})+'\n')
++            if joint_completions is not None and isinstance(action, dict) and action.get('action_type') == 'joint_protocol_error':
++                reward, done, info = 0.0, False, {'protocol_error':action['message']}
++                agent._duplex_completion_feedback.append((len(agent.responses), 'Tool rejected: '+action['message']))
++            elif automatic_boundaries and action == 'WAIT' and getattr(agent,'_duplex_task_reply',False):
++                agent._duplex_task_reply=False
++                current=context_owner(desktop_context(env,include_overlays=True),joint_owners)
++                done=joint_completions.finish_after_reply(current,boundary_evaluate,step=step_idx,
++                    delivered=bool(duplex_controller.delivered))
++                reward,info=0.0,{'native_task_reply':True,'joint_completion_verified':done}
++            elif automatic_boundaries and isinstance(action, dict) and action.get('action_type') == 'complete_task':
++                if action.get('task_key') == 'task_a':
++                    current = context_owner(desktop_context(env, include_overlays=True), joint_owners)
++                    if not a_end_only:
++                        joint_completions.finalize(current, boundary_evaluate, step=step_idx,
++                                                  delivered=bool(duplex_controller.delivered))
++                end_report = (a_end_only and action.get('task_key') == 'task_a' and
++                              current == 'task_a' and joint_completions.resumed_a)
++                reward, done, info = 0.0, bool(end_report or joint_completions.all_completed), {'optional_completion_report':True}
++            elif joint_completions is not None and isinstance(action, dict) and action.get('action_type') == 'complete_task':
++                from duplexbench_l0_l5.platforms.joint_tasks import evaluate_components
++                from duplexbench_l0_l5.platforms.l5_protocol import completion_feedback
++                key = action['task_key']
++                def live_joint_score(evaluator):
++                    if evaluator.get('postconfig'):
++                        raise ValueError('Joint live evaluator needs a nonmutating postconfig adapter')
++                    return _evaluate_with_official_evaluator(env, evaluator, run_postconfig=False)
++                evidence = evaluate_components({key:example['duplexbench_joint']['evaluators'][key]}, live_joint_score)[key]
++                record = joint_completions.declare(key, step=step_idx, evidence=evidence,
++                                                   delivered=bool(duplex_controller.delivered))
++                agent._duplex_completion_feedback.append((len(agent.responses), completion_feedback(record)))
++                evidence['screenshot_file'] = 'completion_'+str(step_idx)+'_'+key+'.png'
++                with open(os.path.join(example_result_dir, evidence['screenshot_file']), 'wb') as handle:
++                    handle.write(env._get_obs()['screenshot'])
++                agent._joint_declared_tasks = {key:row['status'] for key,row in joint_completions.records.items()}
++                with open(os.path.join(example_result_dir, 'task_completions.jsonl'), 'a') as handle:
++                    handle.write(json.dumps(record)+'\n')
++                reward, done, info = 0.0, joint_completions.all_completed, {'completion_declaration':True}
++            else:
++                gate = getattr(agent, '_joyai_gui_gate', None)
++                if gate is not None and action != 'WAIT':
++                    from duplexbench_l0_l5.platforms.shared_harness import StaleAction
++                    try:
++                        obs, reward, done, info = gate.dispatch(
++                            lambda: env.step(action, args.sleep_after_execution),
++                            lease=getattr(agent, '_duplex_gui_action_lease', None))
++                    except StaleAction:
++                        obs, reward, done, info = env.step('WAIT', args.sleep_after_execution)
++                    else:
++                        if action in ('DONE', 'FAIL'):
++                            gate.backend_completed(response, failed=action == 'FAIL')
++                    gate.save(example_result_dir)
++                else:
++                    obs, reward, done, info = env.step(action, args.sleep_after_execution)
++                if automatic_boundaries:
++                    boundary_context_after = desktop_context(env, include_overlays=True)
++                    after_owner = context_owner(boundary_context_after, joint_owners)
++                    if candidate_only and joint_completions.owner == 'task_b' and after_owner == 'task_a':
++                        has_candidate = (boundary_candidate is not None or
++                                         (joint_completions.pending is not None and joint_completions.pending[0] == 'task_b'))
++                        if not has_candidate:
++                            missed_switch_candidates.append({'step':step_idx,'action':action,
++                                'before':boundary_before,'after':after_owner})
++                    if after_owner in {'task_a','task_b'} and after_owner != joint_completions.owner:
++                        if boundary_before == joint_completions.owner and boundary_candidate is not None:
++                            candidate=boundary_candidate
++                            if candidate.get('isolated_snapshot'):
++                                boundary_candidate=resolve_isolated(boundary_before,candidate)
++                        elif joint_completions.pending is not None:
++                            pending_key,candidate=joint_completions.pending
++                            if candidate.get('isolated_snapshot'):
++                                joint_completions.pending=(pending_key,resolve_isolated(pending_key,candidate))
++                    record = joint_completions.transition(boundary_before, after_owner, boundary_candidate,
++                        step=step_idx, delivered=bool(duplex_controller.delivered))
++                    with open(os.path.join(example_result_dir, 'switch_boundary_evidence.jsonl'), 'a') as handle:
++                        handle.write(json.dumps({'step':step_idx, 'candidate':boundary_candidate, 'record':record,
++                                                'from':boundary_before, 'to':after_owner,
++                                                'before_context':boundary_context_before, 'after_context':boundary_context_after})+'\n')
++
++            if duplex_controller is not None:
++                from duplexbench_l0_l5.platforms.osworld_actions import is_gui_action
++                if is_gui_action(action, env.action_space):
++                    duplex_controller.record_executed_gui_action()
++                    if semantic_l2 is not None:
++                        semantic_l2.record_cancel_action(action, cancel_action_before)
++
++
++            start_boundary_hit = False
++            if joint_start_gate is not None and joint_start_gate.evidence is None:
++                try:
++                    from duplexbench_l0_l5.platforms.joint_tasks import desktop_task_action
++                    joint_after = desktop_context(env).get('foreground')
++                    evidence = joint_start_gate.observe(
++                        joint_before.get('wm_class') if joint_before else None,
++                        joint_after.get('wm_class') if joint_after else None,
++                        task_action=desktop_task_action(action), step=step_idx, action=action)
++                    if evidence:
++                        duplex_controller.record_custom_effect('task_a_started', step_idx, evidence)
++                        with open(os.path.join(example_result_dir, 'task_a_started.json'), 'w') as handle:
++                            json.dump(evidence, handle, indent=2)
++                        start_boundary_hit = True
++                except Exception as exc:
++                    with open(os.path.join(example_result_dir, 'task_a_start_probe_errors.jsonl'), 'a') as handle:
++                        handle.write(json.dumps({'step':step_idx,'error':str(exc)})+'\n')
+             logger.info("Reward: %.2f", reward)
+             logger.info("Done: %s", done)
+             # Save screenshot and trajectory information
+@@ -57,21 +586,170 @@ def run_single_example(agent, env, example, max_steps, instruction, args, exampl
+                     "screenshot_file": f"step_{step_idx + 1}_{action_timestamp}.png"
+                 }))
+                 f.write("\n")
++            if (not done and duplex_controller is not None
++                    and (start_boundary_hit or duplex_controller.gui_boundary_event_due())):
++                # The scheduled event interrupts this response's action batch.
++                # Deliver it on the next model call with the fresh observation;
++                # remaining actions from the old response must be discarded.
++                logger.info("GUI action boundary reached; replanning before remaining batch actions.")
++                break
++            if joint_start_gate is not None and not done:
++                try:
++                    joint_before = desktop_context(env).get('foreground')
++                except Exception:
++                    joint_before = None
+             if done:
++                effect_pending = (
++                    duplex_controller is not None
++                    and isinstance(temporal, dict)
++                    and duplex_controller.has_pending_anchor("effect_observed")
++                )
++                old_effect_now_observed = False
++                if effect_pending:
++                    old_effect_now_observed = (
++                        _evaluate_with_official_evaluator(
++                            env, temporal["initial_evaluator"]
++                        ) >= 1.0
++                    )
++                if effect_pending and old_effect_now_observed:
++                    # Task completion is not episode completion when the
++                    # benchmark event is explicitly anchored to that observed
++                    # effect. Deliver it at the next safe turn boundary.
++                    done = False
++                    logger.info(
++                        "Old official task effect observed; keeping episode "
++                        "open for the scheduled post-effect event."
++                    )
++                    break
+                 logger.info("The episode is done.")
+                 break
++        if pre_boundary_hit:
++            step_idx += 1
++            continue
++        if cancel_terminal and not actions:
++            # Honor the model's terminal cancellation after any requested
++            # recovery actions; temporal TaskEval evidence is checked below.
++            done = True
++            break
+         step_idx += 1
++    if collect_only:
++        from pathlib import Path
++        output = Path(example_result_dir)
++        (output/'final_frame.png').write_bytes(env._get_obs()['screenshot'])
++        from duplexbench_l0_l5.l5_os_collection import export_final_files
++        export_final_files(env,example,output)
++        episode = duplex_controller.episode if duplex_controller is not None else example
++        collected = collection_result(dict(delivery_verified=bool(duplex_controller and duplex_controller.delivered),
++            steps=step_idx, gui_execution=True))
++        (output/'joint_task_evaluation.json').write_text(json.dumps(collected,indent=2))
++        if duplex_controller is not None:
++            duplex_controller.record_official_score(None)
++            duplex_controller.write_artifact(example_result_dir)
++        env.controller.end_recording(str(output/'recording.mp4'))
++        write_review_manifest(output,episode,collected)
++        return
+     time.sleep(20) # Wait for the environment to settle
+-    result = env.evaluate()
++    if automatic_boundaries:
++        final_a_evaluation = a_end_only
++        current = context_owner(desktop_context(env, include_overlays=True), joint_owners)
++        joint_completions.finalize(current, boundary_evaluate, step=step_idx,
++                                  delivered=bool(duplex_controller.delivered))
++        with open(os.path.join(example_result_dir, 'switch_boundary_final.json'), 'w') as handle:
++            json.dump({'boundaries':joint_completions.boundaries, 'attempts':joint_completions.attempts}, handle, indent=2)
++
++    temporal_scores = None
++    if semantic_l2 is None and duplex_controller is not None and isinstance(temporal, dict):
++        # Capture the state witnesses before env.evaluate() runs the official
++        # evaluator's postconfig, which may relaunch Chrome or otherwise alter
++        # the live GUI state. These probes use the exact official evaluators,
++        # but deliberately skip their postconfig.
++        old_score = _evaluate_with_official_evaluator(env, temporal["initial_evaluator"])
++        latest_evaluator = temporal.get("latest_evaluator")
++        latest_score = _evaluate_with_official_evaluator(
++            env, latest_evaluator if latest_evaluator is not None else env.evaluator
++        )
++        temporal_scores = (old_score, latest_score)
++
++    custom_l3_evaluation = None
++    if semantic_l2 is not None:
++        result = semantic_l2.finalize(duplex_controller)
++    elif custom_l3:
++        task_state_probe = _run_custom_l3_probe(
++            env, custom_l3, "task_state_probe_command"
++        )
++        with open(os.path.join(example_result_dir, "task_state_probe.json"), "w", encoding="utf-8") as f:
++            json.dump(task_state_probe, f, ensure_ascii=False, indent=2)
++        custom_artifact = duplex_controller.artifact()
++        custom_artifact["native_state_probe"] = native_state_probe or {}
++        custom_artifact["task_state_probe"] = task_state_probe
++        from duplexbench_l0_l5.platforms.l3_custom_evaluator import evaluate_custom_l3
++        custom_l3_evaluation = evaluate_custom_l3(
++            duplex_controller.episode, custom_artifact
++        )
++        custom_artifact["custom_task_evaluation"] = custom_l3_evaluation
++        custom_artifact["official_score_used"] = False
++        custom_artifact["official_evaluator_invoked"] = False
++        with open(os.path.join(example_result_dir, "custom_task_evaluation.json"), "w", encoding="utf-8") as f:
++            json.dump(custom_l3_evaluation, f, ensure_ascii=False, indent=2)
++        result = float(custom_l3_evaluation["score"] or 0.0)
++    elif example.get('duplexbench_joint'):
++        from duplexbench_l0_l5.platforms.joint_tasks import evaluate_components, joint_result
++        components = joint_completions.components()
++        joint_eval = joint_result(duplex_controller.episode, components,
++                                  delivered=duplex_controller.delivered)
++        with open(os.path.join(example_result_dir, 'joint_task_evaluation.json'), 'w') as handle:
++            json.dump(joint_eval, handle, indent=2)
++        joint_eval['completion_declarations'] = joint_completions.records
++        joint_eval['completion_attempts'] = joint_completions.attempts
++        joint_eval['scoring_mode'] = 'switch_boundary' if automatic_boundaries else 'declaration'
++        joint_eval['switch_boundaries'] = getattr(joint_completions, 'boundaries', [])
++        if candidate_only:
++            joint_eval['switch_candidate_policy'] = 'b_departure_candidates_only'
++            joint_eval['missed_switch_candidates'] = missed_switch_candidates
++            joint_eval['a_evaluation_policy'] = 'episode_end_only' if a_end_only else 'legacy'
++            if missed_switch_candidates:
++                joint_eval['assessed'] = False
++                joint_eval['invalid_reason'] = 'switch_candidate_missed'
++        joint_eval['ordered_completion_success'] = joint_completions.all_completed
++        joint_eval['joint_success'] = joint_eval['joint_success'] and joint_completions.all_completed
++        with open(os.path.join(example_result_dir, 'joint_task_evaluation.json'), 'w') as handle:
++            json.dump(joint_eval, handle, indent=2)
++        result = float(joint_eval['joint_success'])
++    else:
++        result = env.evaluate()
++    if duplex_controller is not None:
++        if isinstance(temporal, dict) and temporal_scores is not None:
++            evidence = dict(duplex_controller.temporal_evidence or {})
++            if cancel_state_check:
++                cancel_snapshots["final"] = capture.capture("final")
++                from duplexbench_l0_l5.platforms.cancel_state import assess_cancel_snapshots
++                evidence["cancel_state_result"] = assess_cancel_snapshots(
++                    cancel_snapshots, cancel_state_check["fields"],
++                    duplex_controller.episode.get("runtime_contract", {}).get("cancel_mode"))
++            old_score, latest_score = temporal_scores
++            from duplexbench_l0_l5.platforms.temporal_contract import finalize_temporal_evidence
++            evidence = finalize_temporal_evidence(
++                temporal, evidence, final_score=result,
++                old_score=old_score, latest_score=latest_score,
++            )
++            duplex_controller.record_temporal_evidence(evidence)
++        duplex_controller.record_official_score(None if custom_l3 else result)
+     logger.info("Result: %.2f", result)
+     scores.append(result)
+     with open(os.path.join(example_result_dir, "result.txt"), "w", encoding="utf-8") as f:
+         f.write(f"{result}\n")
++    if duplex_controller is not None:
++        duplex_controller.write_artifact(example_result_dir)
+     
+     # Log task completion to results.json
+     log_task_completion(example, result, example_result_dir, args)
+     
+     env.controller.end_recording(os.path.join(example_result_dir, "recording.mp4"))
++    joyai_gate = getattr(agent, '_joyai_gui_gate', None)
++    if joyai_gate is not None:
++        joyai_gate.save(example_result_dir)
++        joyai_gate.close()
++        agent._joyai_gui_gate = None
+ 
+ 
+ def setup_logger(example, example_result_dir):
+diff --git a/mm_agents/owl15_agent.py b/mm_agents/owl15_agent.py
+index d258a91..fe292ce 100644
+--- a/mm_agents/owl15_agent.py
++++ b/mm_agents/owl15_agent.py
+@@ -314,7 +314,7 @@ def parsing_response_to_pyautogui_code(responses, image_height: int, image_width
+         elif action_type == "type":
+             # Parsing typing action using clipboard
+             content = action_inputs.get("content", "")
+-            content = escape_single_quotes(content)
++            # Encode text only at the Python literal boundary, preserving newlines and backslashes.
+             stripped_content = content
+             if content.endswith("\n") or content.endswith("\\n"):
+                 stripped_content = stripped_content.rstrip("\\n").rstrip("\n")
+@@ -328,7 +328,7 @@ def parsing_response_to_pyautogui_code(responses, image_height: int, image_width
+                 #         pyautogui_code += f"\npyautogui.press('enter')"
+                 if contains_chinese(stripped_content):
+                     pyautogui_code += f"\nimport pyperclip"
+-                    pyautogui_code += f"\npyperclip.copy('{stripped_content}')"
++                    pyautogui_code += f"\npyperclip.copy({stripped_content!r})"
+                     pyautogui_code += f"\npyautogui.hotkey('ctrl', 'v')"
+                     pyautogui_code += f"\ntime.sleep(0.5)\n"
+                     if content.endswith("\n") or content.endswith("\\n"):
+@@ -337,7 +337,7 @@ def parsing_response_to_pyautogui_code(responses, image_height: int, image_width
+                     if action_inputs['clear']==1:
+                         pyautogui_code += f"\npyautogui.hotkey('ctrl', 'a')"
+                         pyautogui_code += f"\npyautogui.press('backspace')"
+-                    pyautogui_code += f"\npyautogui.write('{content.strip()}', interval=0.1)"
++                    pyautogui_code += f"\npyautogui.write({content.strip()!r}, interval=0.1)"
+                     pyautogui_code += f"\ntime.sleep(0.5)\n"
+                     if content.endswith("\n") or content.endswith("\\n") or action_inputs['enter']==1:
+                         pyautogui_code += f"\npyautogui.press('enter')"
+@@ -768,7 +768,7 @@ def parsing_qwen3vl_response_to_pyautogui_code(responses, image_height: int, ima
+         elif action_type == "type":
+             # Parsing typing action using clipboard
+             content = action_inputs.get("content", "")
+-            content = escape_single_quotes(content)
++            # Encode text only at the Python literal boundary, preserving newlines and backslashes.
+             stripped_content = content
+             if content.endswith("\n") or content.endswith("\\n"):
+                 stripped_content = stripped_content.rstrip("\\n").rstrip("\n")
+@@ -782,7 +782,7 @@ def parsing_qwen3vl_response_to_pyautogui_code(responses, image_height: int, ima
+                 #         pyautogui_code += f"\npyautogui.press('enter')"
+                 if contains_chinese(stripped_content):
+                     pyautogui_code += f"\nimport pyperclip"
+-                    pyautogui_code += f"\npyperclip.copy('{stripped_content}')"
++                    pyautogui_code += f"\npyperclip.copy({stripped_content!r})"
+                     pyautogui_code += f"\npyautogui.hotkey('ctrl', 'v')"
+                     pyautogui_code += f"\ntime.sleep(0.5)\n"
+                     if content.endswith("\n") or content.endswith("\\n"):
+@@ -791,7 +791,7 @@ def parsing_qwen3vl_response_to_pyautogui_code(responses, image_height: int, ima
+                     if action_inputs['clear']==1:
+                         pyautogui_code += f"\npyautogui.hotkey('ctrl', 'a')"
+                         pyautogui_code += f"\npyautogui.press('backspace')"
+-                    pyautogui_code += f"\npyautogui.write('{content.strip()}', interval=0.1)"
++                    pyautogui_code += f"\npyautogui.write({content.strip()!r}, interval=0.1)"
+                     pyautogui_code += f"\ntime.sleep(0.5)\n"
+                     if content.endswith("\n") or content.endswith("\\n") or action_inputs['enter']==1:
+                         pyautogui_code += f"\npyautogui.press('enter')"
+@@ -1093,6 +1093,7 @@ class Owl15Agent(OwlAgent):
+                     })
+                 print(f"Reach max retry times to fetch response from client, as error flag.")
+                 return "client error", ["DONE"]
++            response = None
+             try:
+                 if self.engine == 'openai':
+                     response = self.llm_client.chat.completions.create(
+@@ -1217,4 +1218,4 @@ class Owl15Agent(OwlAgent):
+         self.history_responses = []
+         self.history_conclusion = []
+         self.messages = []
+-        self.step_id = 0
+\ No newline at end of file
++        self.step_id = 0
+diff --git a/mm_agents/qwen/client.py b/mm_agents/qwen/client.py
+index 250a408..0a1c114 100644
+--- a/mm_agents/qwen/client.py
++++ b/mm_agents/qwen/client.py
+@@ -1,3 +1,4 @@
++import json
+ import os
+ import time
+ from typing import Dict, Optional
+@@ -51,6 +52,45 @@ def merge_reasoning_content(content, reasoning_content) -> str:
+     return f"<think>\n{reasoning_text}\n</think>\n\n{content_text.lstrip()}"
+ 
+ 
++def serialize_tool_calls(tool_calls) -> str:
++    """Render OpenAI tool_calls in the XML format consumed by OSWorld's parser."""
++    if not tool_calls:
++        return ""
++    blocks = []
++    for tool_call in tool_calls:
++        function = getattr(tool_call, "function", None)
++        if function is None and isinstance(tool_call, dict):
++            function = tool_call.get("function")
++        name = getattr(function, "name", None) if function is not None else None
++        arguments = getattr(function, "arguments", None) if function is not None else None
++        if isinstance(function, dict):
++            name = function.get("name")
++            arguments = function.get("arguments")
++        if not name:
++            continue
++        if isinstance(arguments, str):
++            try:
++                arguments = json.loads(arguments)
++            except json.JSONDecodeError:
++                arguments = {}
++        if not isinstance(arguments, dict):
++            arguments = {}
++        params = []
++        for key, value in arguments.items():
++            if isinstance(value, (dict, list)):
++                rendered = json.dumps(value, ensure_ascii=False)
++            else:
++                rendered = str(value)
++            params.append(f"<parameter={key}>\n{rendered}\n</parameter>")
++        blocks.append(
++            "<tool_call>\n"
++            f"<function={name}>\n"
++            + "\n".join(params)
++            + "\n</function>\n</tool_call>"
++        )
++    return "\n".join(blocks)
++
++
+ def call_openai_compatible(
+     payload: Dict,
+     model: str,
+@@ -98,14 +138,38 @@ def call_openai_compatible(
+                 temperature=payload.get("temperature", default_temperature),
+                 top_p=payload.get("top_p", default_top_p),
+             )
++            if payload.get("tools"):
++                create_kwargs["tools"] = payload["tools"]
++            if payload.get("tool_choice") is not None:
++                create_kwargs["tool_choice"] = payload["tool_choice"]
+             extra_body = payload.get("extra_body")
++            raw_tokenizer_path = os.environ.get("DUPLEXBENCH_OPENAI_RAW_TOKENIZER")
++            if raw_tokenizer_path:
++                extra_body = dict(extra_body or {})
++                extra_body["return_token_ids"] = True
+             if extra_body:
+                 create_kwargs["extra_body"] = extra_body
+             response = client.chat.completions.create(**create_kwargs)
++            if raw_tokenizer_path:
++                token_ids = getattr(response.choices[0], "token_ids", None)
++                if token_ids is None:
++                    raise ValueError("Raw-token transport requires returned token_ids")
++                from tokenizers import Tokenizer
++                tokenizer = Tokenizer.from_file(os.path.join(raw_tokenizer_path, "tokenizer.json"))
++                raw_text = tokenizer.decode(token_ids, skip_special_tokens=False)
++                for ending in ("<|im_end|>", "<|endoftext|>"):
++                    if raw_text.endswith(ending):
++                        raw_text = raw_text[:-len(ending)]
++                return raw_text
+             message = response.choices[0].message
+             content = extract_message_field(message, "content")
+             reasoning_content = extract_message_field(message, "reasoning_content")
+-            return merge_reasoning_content(content, reasoning_content)
++            tool_calls = extract_message_field(message, "tool_calls")
++            rendered = merge_reasoning_content(content, reasoning_content)
++            serialized = serialize_tool_calls(tool_calls)
++            if serialized:
++                rendered = f"{rendered}\n\n{serialized}" if rendered else serialized
++            return rendered
+         except retryable_types as exc:
+             last_err = exc
+             if logger:
+diff --git a/mm_agents/qwen/history.py b/mm_agents/qwen/history.py
+index 7be5b90..d27f66c 100644
+--- a/mm_agents/qwen/history.py
++++ b/mm_agents/qwen/history.py
+@@ -5,8 +5,13 @@ from typing import Callable, Dict, List
+ 
+ 
+ def update_folding_state(total_screenshots: int, folded_prefix_k: int, image_max: int, fold_size: int) -> int:
+-    while (total_screenshots - folded_prefix_k) > image_max:
+-        folded_prefix_k += fold_size
++    # Fold only the oldest prefix while always retaining the newest
++    # ``image_max`` screenshots.  The previous chunk-based update could
++    # overshoot when image_max < fold_size and fold the current screenshot
++    # too, causing the agent to repeat the same action indefinitely.
++    target_prefix = max(0, total_screenshots - image_max)
++    if folded_prefix_k < target_prefix:
++        folded_prefix_k = target_prefix
+     if folded_prefix_k > total_screenshots:
+         folded_prefix_k = total_screenshots
+     return folded_prefix_k
+@@ -43,10 +48,16 @@ def build_messages(
+     folded_prefix_k: int,
+     collapse_text: str,
+     response_transform: Callable[[str], str] = lambda text: text,
++    user_events=(),
+ ) -> List[Dict]:
+     messages: List[Dict] = [
+         {"role": "system", "content": [{"type": "text", "text": system_prompt}]}
+     ]
++    # Events are user turns at their actual delivery boundary. Keep earlier
++    # events when the screenshot history window moves past their boundary,
++    # without rewriting the original task or future assistant responses.
++    pending_events = [(index, text) for index, text in user_events
++                      if 0 <= index < total_steps]
+ 
+     for step_num in range(start_step, total_steps + 1):
+         is_first_turn = step_num == start_step
+@@ -71,6 +82,11 @@ def build_messages(
+                 )
+             messages.append({"role": "user", "content": user_content})
+ 
++        due = [(index, text) for index, text in pending_events if index <= step_num - 1]
++        for _, text in due:
++            messages.append({"role": "user", "content": [{"type": "text", "text": text}]})
++        pending_events = [(index, text) for index, text in pending_events if index > step_num - 1]
++
+         if step_num <= total_steps - 1 and (step_num - 1) < len(responses):
+             messages.append(
+                 {
+@@ -118,7 +134,7 @@ def sanitize_messages_for_dump(messages: List[Dict]) -> List[Dict]:
+ 
+ def dump_debug_messages(messages: List[Dict], filename: str, logger=None) -> None:
+     try:
+-        draft_dir = "./draft/message_cache"
++        draft_dir = os.environ.get("DUPLEXBENCH_MODEL_REQUEST_TRACE_DIR", "./draft/message_cache")
+         os.makedirs(draft_dir, exist_ok=True)
+         message_file_path = os.path.join(draft_dir, filename)
+         with open(message_file_path, "w", encoding="utf-8") as file_obj:
+diff --git a/mm_agents/qwen/main.py b/mm_agents/qwen/main.py
+index 5fba71f..86e10e3 100644
+--- a/mm_agents/qwen/main.py
++++ b/mm_agents/qwen/main.py
+@@ -90,6 +90,7 @@ class _QwenBaseAgent:
+         self.responses: List[str] = []
+         self.screenshots: List[str] = []
+         self.folded_prefix_k = 0
++        self._duplex_event_positions = []
+ 
+     @staticmethod
+     def _py_string(text: str) -> str:
+@@ -107,13 +108,30 @@ class _QwenBaseAgent:
+     def _debug_message_filename(self, step_idx: int) -> str:
+         return f"qwen_messages_step_{step_idx}.json"
+ 
+-    def _build_payload(self, messages: List[Dict]) -> Dict:
++    def _build_payload(self, messages: List[Dict], tools_def: Dict) -> Dict:
++        if os.environ.get("OSWORLD_QWEN_UPSTREAM_XML") == "1":
++            # Preserve upstream text generation: the prompt defines XML calls;
++            # the local parser handles them without API grammar constraints.
++            return {
++                "model": self.model,
++                "messages": messages,
++                "max_tokens": self.max_tokens,
++                "top_p": self.top_p,
++                "temperature": self.temperature,
++            }
+         return {
+             "model": self.model,
+             "messages": messages,
+             "max_tokens": self.max_tokens,
+             "top_p": self.top_p,
+             "temperature": self.temperature,
++            # vLLM's OpenAI-compatible tool-calling API requires the tool
++            # schema in the request.  `required` is appropriate here because
++            # every non-terminal OSWorld step must produce one computer_use
++            # action; vLLM documents this as the mode that guarantees a tool
++            # call rather than allowing a plain-text response.
++            "tools": [tools_def],
++            "tool_choice": "required",
+         }
+ 
+     def _log_prefix(self) -> str:
+@@ -137,7 +155,18 @@ class _QwenBaseAgent:
+             processed_height=processed_height,
+         )
+ 
+-    def predict(self, instruction: str, obs: Dict) -> Tuple[str, List[str]]:
++    def predict(self, instruction: str, obs: Dict, *, user_events=()) -> Tuple[str, List[str]]:
++        if os.getenv('DUPLEXBENCH_JOYAI_GUI') == '1':
++            from duplexbench_l0_l5.platforms.joyai_gui_gate import JoyAIGuiGate
++            if getattr(self, '_joyai_gui_gate', None) is None:
++                self._joyai_gui_gate = JoyAIGuiGate('osworld')
++            turn = self._joyai_gui_gate.before_backend(instruction, obs['screenshot'], user_events)
++            self._joyai_gui_gate.save(getattr(self, '_duplex_request_trace_dir', None))
++            if not turn.execute_backend:
++                return turn.response or '</silence>', ['WAIT']
++            instruction, user_events = turn.instruction, turn.user_messages
++            self._duplex_gui_action_lease = self._joyai_gui_gate.action_lease
++        self._duplex_event_positions.extend((len(self.responses), text) for text in user_events)
+         screenshot_bytes = obs["screenshot"]
+ 
+         original_width, original_height = image_size_from_bytes(screenshot_bytes)
+@@ -171,16 +200,48 @@ class _QwenBaseAgent:
+             folded_prefix_k=self.folded_prefix_k,
+             collapse_text=self.collapse_text,
+             response_transform=self._response_transform,
++            user_events=self._duplex_event_positions,
+         )
++        if os.environ.get("DUPLEXBENCH_TASK_SWITCH") == "1":
++            from duplexbench_l0_l5.platforms.joint_tasks import desktop_switch_messages
++            messages = desktop_switch_messages(
++                system_prompt, instruction, self.responses, self.screenshots,
++                self._duplex_event_positions,
++                getattr(self, "_duplex_completion_feedback", []), self.history_n)
++            trace_dir = getattr(self, "_duplex_request_trace_dir", None)
++            if trace_dir:
++                from .history import sanitize_messages_for_dump
++                import json
++                with open(os.path.join(trace_dir, f"model_request_{total_steps - 1}.json"), "w") as handle:
++                    json.dump(sanitize_messages_for_dump(messages), handle)
+ 
+         step_idx = total_steps - 1
+         dump_debug_messages(messages, self._debug_message_filename(step_idx), logger)
+ 
+-        response = self.call_llm(self._build_payload(messages), self.model)
++        gate = getattr(self, '_joyai_gui_gate', None)
++        if gate is not None:
++            from duplexbench_l0_l5.platforms.shared_harness import StaleAction
++            try:
++                response = gate.run_backend(lambda: self.call_llm(
++                    self._build_payload(messages, tools_def), self.model))
++            except StaleAction:
++                return '', ['WAIT']
++        else:
++            response = self.call_llm(self._build_payload(messages, tools_def), self.model)
+ 
+         if logger:
+             logger.info("%s Output: %s", self._log_prefix(), response)
+         self.responses.append(response or "")
++        if os.environ.get("DUPLEXBENCH_TASK_SWITCH") == "1":
++            from duplexbench_l0_l5.platforms.joint_tasks import desktop_completion
++            try:
++                completion = desktop_completion(response)
++            except ValueError as exc:
++                self.actions.append("Invalid completion call")
++                return response, [{"action_type": "joint_protocol_error", "message": str(exc)}]
++            if completion is not None:
++                self.actions.append("Declare " + completion["task_key"] + " complete")
++                return response, [completion]
+ 
+         low_level_instruction, pyautogui_code = self._parse_response(
+             response or "",
+@@ -227,6 +288,9 @@ class _QwenBaseAgent:
+         )
+ 
+     def reset(self, _logger=None, *args, **kwargs):
++        if getattr(self, '_joyai_gui_gate', None) is not None:
++            self._joyai_gui_gate.close()
++            self._joyai_gui_gate = None
+         global logger
+         logger = _logger if _logger is not None else logging.getLogger("desktopenv.qwen_agent")
+         self.thoughts = []
+@@ -235,6 +299,7 @@ class _QwenBaseAgent:
+         self.responses = []
+         self.screenshots = []
+         self.folded_prefix_k = 0
++        self._duplex_event_positions = []
+ 
+ 
+ class QwenAgent(_QwenBaseAgent):
+@@ -254,10 +319,23 @@ class QwenAgent(_QwenBaseAgent):
+         self.observation_type = observation_type
+ 
+     def _build_tools_def(self, processed_width: int, processed_height: int) -> Dict:
+-        return build_internal_tools_def(processed_width, processed_height, self.coordinate_type)
++        tool = build_internal_tools_def(processed_width, processed_height, self.coordinate_type)
++        if os.environ.get("DUPLEXBENCH_TASK_SWITCH") == "1":
++            from duplexbench_l0_l5.platforms.joint_tasks import task_switch_tool_schema
++            tool = task_switch_tool_schema(tool)
++        return tool
+ 
+     def _build_system_prompt(self, tools_def: Dict) -> str:
+-        return build_internal_system_prompt(tools_def, self.collapse_text)
++        prompt = build_internal_system_prompt(tools_def, self.collapse_text)
++        if os.environ.get("DUPLEXBENCH_TASK_SWITCH") == "1":
++            from duplexbench_l0_l5.platforms.l5_protocol import COMPLETION_RULE
++            prompt = prompt.replace(
++                "- Use terminate when you want to explicitly end the task with a success or failure status.",
++                "- " + COMPLETION_RULE).replace(
++                "For terminal steps, you may either:\n"
++                "- output a final natural-language response with no tool call, or\n"
++                "- use a terminal tool call such as call_user or terminate.\n\n", "")
++        return prompt
+ 
+     def _response_transform(self, response: str) -> str:
+         return ensure_empty_think_prefix(response)
+@@ -265,8 +343,8 @@ class QwenAgent(_QwenBaseAgent):
+     def _debug_message_filename(self, step_idx: int) -> str:
+         return f"qwen_messages_step_{step_idx}.json"
+ 
+-    def _build_payload(self, messages: List[Dict]) -> Dict:
+-        payload = super()._build_payload(messages)
++    def _build_payload(self, messages: List[Dict], tools_def: Dict) -> Dict:
++        payload = super()._build_payload(messages, tools_def)
+         base_url = self.base_url or os.environ.get("OPENAI_BASE_URL", "")
+         if "dashscope" in base_url.lower():
+             extra_body = dict(payload.get("extra_body") or {})
+diff --git a/mm_agents/qwen/prompts.py b/mm_agents/qwen/prompts.py
+index ff5ff3d..5b8c6bd 100644
+--- a/mm_agents/qwen/prompts.py
++++ b/mm_agents/qwen/prompts.py
+@@ -7,15 +7,15 @@ BASE_ACTION_DESCRIPTION_PROMPT = """
+ * `key`: Performs key down presses on the arguments passed in order, then performs key releases in reverse order.
+ * `type`: Type a string of text on the keyboard.
+ * `mouse_move`: Move the cursor to a specified (x, y) pixel coordinate on the screen.
+-* `left_click`: Click the left mouse button at a specified (x, y) pixel coordinate on the screen. Optional `text` parameter can specify modifier keys (e.g., "ctrl", "shift", "ctrl+shift") that will be held during the click.
+-* `left_click_drag`: Click and drag the cursor to a specified (x, y) coordinate.
+-* `right_click`: Click the right mouse button at a specified (x, y) pixel coordinate on the screen. Optional `text` parameter can specify modifier keys that will be held during the click.
+-* `middle_click`: Click the middle mouse button at a specified (x, y) pixel coordinate on the screen. Optional `text` parameter can specify modifier keys that will be held during the click.
+-* `double_click`: Double-click the left mouse button at a specified (x, y) pixel coordinate on the screen. Optional `text` parameter can specify modifier keys that will be held during the click.
+-* `triple_click`: Triple-click the left mouse button at a specified (x, y) pixel coordinate on the screen (simulated as double-click since it's the closest action). Optional `text` parameter can specify modifier keys that will be held during the click.
++* `left_click`: Single-click the left mouse button at a specified (x, y) pixel coordinate. This normally selects or focuses an item/control; it does not normally open a desktop file or application. Optional `text` specifies modifier keys.
++* `left_click_drag`: Press the left button, move to the target coordinate, and release; use this to drag or select a range.
++* `right_click`: Right-click at the specified coordinate to open the item's context menu. Optional `text` specifies modifier keys.
++* `middle_click`: Middle-click at the specified coordinate for an application-specific auxiliary action (for example, opening a link in a new tab).
++* `double_click`: Double-click at the specified coordinate. This is normally required to open a desktop file, folder, or application icon, or to activate an item whose single click only selects it. Optional `text` specifies modifier keys.
++* `triple_click`: Triple-click at the specified coordinate to select a paragraph/line when supported by the application (simulated as double-click by the executor).
+ * `scroll`: Performs a scroll of the mouse scroll wheel. Optional `text` parameter can specify a modifier key (e.g., "shift", "ctrl") that will be held during scrolling.
+ * `hscroll`: Performs a horizontal scroll (mapped to regular scroll). Optional `text` parameter can specify a modifier key that will be held during scrolling.
+-* `wait`: Wait specified seconds for the change to happen.
++* `wait`: Wait the specified number of seconds for the UI or application state to change, then inspect the next screenshot.
+ * `terminate`: Terminate the current task and report its completion status.
+ * `answer`: Answer a question."""
+ 
+@@ -28,16 +28,16 @@ INTERNAL_ACTION_DESCRIPTION_PROMPT = """
+ * `left_mouse_up`: Release the left mouse button.
+ * `type`: Type a string of text on the keyboard.
+ * `mouse_move`: Move the cursor to a specified (x, y) pixel coordinate on the screen.
+-* `left_click`: Click the left mouse button.
+-* `left_click_drag`: Click and drag the cursor to a specified (x, y) pixel coordinate on the screen.
+-* `right_click`: Click the right mouse button.
+-* `middle_click`: Click the middle mouse button.
+-* `double_click`: Double-click the left mouse button.
+-* `triple_click`: Triple-click the left mouse button.
++* `left_click`: Single-click to select or focus an item/control; it usually does not open a file or application.
++* `left_click_drag`: Press, move, and release the left button to drag an object or select a range.
++* `right_click`: Right-click to open the context menu for the item under the pointer.
++* `middle_click`: Middle-click for an application-specific auxiliary action.
++* `double_click`: Double-click to open or activate a file, folder, application icon, or other item when a single click only selects it.
++* `triple_click`: Triple-click to select a paragraph/line when supported by the application.
+ * `scroll`: Performs a scroll of the mouse scroll wheel.
+ * `hscroll`: Performs a horizontal scroll.
+-* `screenshot`: Capture a new screenshot of the current screen.
+-* `wait`: Wait specified seconds for the change to happen.
++* `screenshot`: Capture a new screenshot to verify the current UI state after an action.
++* `wait`: Wait the specified number of seconds for the UI or application state to change, then inspect the next screenshot.
+ * `terminate`: Terminate the current task and report its completion status.
+ * `call_user`: Ask user for information or confirmation.
+ """.strip()
+@@ -58,6 +58,8 @@ def build_description_prompt(processed_width: int, processed_height: int, coordi
+             "* Whenever you intend to move the cursor to click on an element like an icon, you should consult a screenshot to determine the coordinates of the element before moving the cursor.",
+             "* If you tried clicking on a program or link but it failed to load, even after waiting, try adjusting your cursor position so that the tip of the cursor visually falls on the element that you want to click.",
+             "* Make sure to click any buttons, links, icons, etc with the cursor tip in the center of the element. Don't click boxes on their edges unless asked.",
++            "* Distinguish click intent: use left_click to select or focus, double_click to open/activate a file, folder, or application icon, and right_click to open a context menu.",
++            "* After a click or double-click, use a screenshot (and wait if needed) to verify that the intended state change actually occurred before repeating the action.",
+         ]
+     )
+ 
+@@ -97,7 +99,13 @@ def build_base_tools_def(processed_width: int, processed_height: int, coordinate
+                         "type": "string",
+                         "description": "Required by `action=type` and `action=answer`. Optional for click actions (left_click, right_click, middle_click, double_click, triple_click) to specify modifier keys (e.g., 'ctrl', 'shift', 'ctrl+shift'). Optional for scroll actions (scroll, hscroll) to specify a modifier key (e.g., 'shift', 'ctrl') to hold during scrolling.",
+                     },
+-                    "coordinate": {"type": "array", "description": "(x, y) coordinates."},
++                    "coordinate": {
++                        "type": "array",
++                        "description": "Exactly two numbers [x, y].",
++                        "items": {"type": "number"},
++                        "minItems": 2,
++                        "maxItems": 2,
++                    },
+                     "pixels": {"type": "number", "description": "Scroll amount."},
+                     "time": {"type": "number", "description": "Seconds to wait."},
+                     "status": {
+@@ -156,7 +164,10 @@ def build_internal_tools_def(processed_width: int, processed_height: int, coordi
+                     },
+                     "coordinate": {
+                         "type": "array",
+-                        "description": "(x, y) coordinates. Required only by `action=mouse_move` and `action=left_click_drag`, optional for `action=left_mouse_down` and `action=left_mouse_up`.",
++                        "description": "Exactly two numbers [x, y]. Required for mouse_move and left_click_drag; optional for mouse button down/up.",
++                        "items": {"type": "number"},
++                        "minItems": 2,
++                        "maxItems": 2,
+                     },
+                     "pixels": {
+                         "type": "number",
+diff --git a/mm_agents/qwen3vl_agent.py b/mm_agents/qwen3vl_agent.py
+index 560f2c3..37ae3aa 100644
+--- a/mm_agents/qwen3vl_agent.py
++++ b/mm_agents/qwen3vl_agent.py
+@@ -1,6 +1,7 @@
+ import base64
+ import json
+ import logging
++import re
+ import time
+ import os
+ from io import BytesIO
+@@ -24,7 +25,9 @@ from mm_agents.utils.qwen_vl_utils import smart_resize
+ 
+ logger = None
+ 
+-MAX_RETRY_TIMES = 5
++MAX_RETRY_TIMES = max(
++    1, int(os.environ.get("DUPLEXBENCH_API_MAX_RETRIES", "4")) + 1
++)
+ 
+ 
+ def encode_image(image_content):
+@@ -96,13 +99,65 @@ class Qwen3VLAgent:
+         self.observations = []
+         self.responses = []
+         self.screenshots = []
++        self._duplex_user_history: list[str] = []
++        self._duplex_event_positions: list[tuple[int, str]] = []
++        self._joint_declared_tasks = {}
++        self._duplexbench_l3_frontend = None
+ 
+-    def predict(self, instruction: str, obs: Dict) -> List:
++    def predict(self, instruction: str, obs: Dict, *, user_events: tuple[str, ...] = ()) -> List:
+         """
+         Predict the next action(s) based on the current observation.
+         Returns (response, pyautogui_code).
+         """
+         screenshot_bytes = obs["screenshot"]
++        self._duplex_user_history.extend(user_events)
++        self._duplex_event_positions.extend((len(self.responses), text) for text in user_events)
++
++        if (
++            (
++                os.environ.get("DUPLEXBENCH_JOYAI_QWEN_L3") == "1"
++                or os.environ.get("DUPLEXBENCH_MOSS_L3") == "1"
++            )
++            and os.environ.get("DUPLEXBENCH_EPISODE_SPEC")
++            and os.environ.get("DUPLEXBENCH_LEVEL", "").upper() == "L3"
++        ):
++            from duplexbench_l0_l5.platforms.l3_frontends import create_l3_frontend
++
++            if self._duplexbench_l3_frontend is None:
++                self._duplexbench_l3_frontend = create_l3_frontend("osworld")
++            foreground = self._duplexbench_l3_frontend.decide(
++                instruction, screenshot_bytes, user_events
++            )
++            if foreground.kind in {"delegate", "continue"}:
++                if foreground.delegated_instruction:
++                    instruction += (
++                        "\n\nFOREGROUND DELEGATION:\n"
++                        + foreground.delegated_instruction
++                    )
++            else:
++                action = foreground.action or {"action": "wait"}
++                arguments = dict(action)
++                if "message" in arguments:
++                    arguments["text"] = arguments.pop("message")
++                arguments.pop("topic", None)
++                if action.get("topic"):
++                    arguments["topic"] = action["topic"]
++                response = (
++                    "<tool_call>\n"
++                    + json.dumps(
++                        {"name": "computer_use", "arguments": arguments},
++                        ensure_ascii=False,
++                    )
++                    + "\n</tool_call>"
++                )
++                image = Image.open(BytesIO(screenshot_bytes))
++                width, height = image.size
++                low_level_instruction, pyautogui_code = self.parse_response(
++                    response, width, height, width, height
++                )
++                self.responses.append(response)
++                self.actions.append(low_level_instruction)
++                return response, pyautogui_code
+ 
+         image = Image.open(BytesIO(screenshot_bytes))
+         width, height = image.size
+@@ -163,6 +218,14 @@ class Qwen3VLAgent:
+ * `answer`: Answer a question.
+         """
+ 
++        action_enum = ["key", "type", "mouse_move", "left_click", "left_click_drag",
++                       "right_click", "middle_click", "double_click", "scroll", "wait",
++                       "terminate"]
++        if os.environ.get("DUPLEXBENCH_EPISODE_SPEC") and os.environ.get("DUPLEXBENCH_TASK_SWITCH") != "1" and os.environ.get("DUPLEXBENCH_LEVEL", "").upper() not in {"L2", "L2_CANCEL", "L2_UPDATE"}:
++            action_enum[-1:-1] = (["respond"]
++                if os.environ.get("DUPLEXBENCH_LEVEL", "").upper() in {"L3", "L3_ASK"}
++                else ["answer", "ask_user", "message_user"])
++
+         tools_def = {
+             "type": "function", 
+             "function": {
+@@ -173,8 +236,7 @@ class Qwen3VLAgent:
+                     "properties": {
+                         "action": {
+                             "description": action_description_prompt,
+-                            "enum": ["key", "type", "mouse_move", "left_click", "left_click_drag", 
+-                                     "right_click", "middle_click", "double_click", "scroll", "wait", "terminate"], 
++                            "enum": action_enum,
+                             "type": "string"
+                         },
+                         "keys": {"description": "Required only by `action=key`.", "type": "array"}, 
+@@ -182,6 +244,7 @@ class Qwen3VLAgent:
+                         "coordinate": {"description": "The x,y coordinates for mouse actions.", "type": "array"}, 
+                         "pixels": {"description": "The amount of scrolling.", "type": "number"}, 
+                         "time": {"description": "The seconds to wait.", "type": "number"}, 
++                        "task_key": {"type":"string", "enum":["task_a","task_b"], "description":"Required only for complete_task."},
+                         "status": {
+                             "description": "The status of the task.", 
+                             "type": "string", 
+@@ -195,6 +258,12 @@ class Qwen3VLAgent:
+             }
+         }
+ 
++        if os.environ.get("DUPLEXBENCH_TASK_SWITCH") == "1":
++            from duplexbench_l0_l5.platforms.joint_tasks import task_switch_tool_schema
++            tools_def = task_switch_tool_schema(tools_def)
++        else:
++            tools_def["function"]["parameters"]["properties"].pop("task_key", None)
++
+         system_prompt = """# Tools
+ 
+ You may call one or more functions to assist with the user query.
+@@ -220,6 +289,23 @@ Rules:
+ - Be brief: one sentence for Action.
+ - Do not output anything else outside those parts.
+ - If finishing, use action=terminate in the tool call."""
++        if os.environ.get("DUPLEXBENCH_TASK_SWITCH") == "1":
++            from duplexbench_l0_l5.platforms.joint_tasks import task_switch_completion_prompt
++            system_prompt = task_switch_completion_prompt(system_prompt, 'computer_use', 'json')
++        if os.environ.get("DUPLEXBENCH_EPISODE_SPEC"):
++            from duplexbench_l0_l5.platforms.duplex_events import interaction_prompt_for_level
++
++            level = os.environ.get("DUPLEXBENCH_LEVEL")
++            if level:
++                level = {"l1_wait": "L1", "l1_respond": "L1",
++                         "l2_cancel": "L2", "l3_ask": "L3",
++                         "l4_joint": "L4", "l5_sustained": "L5"}.get(
++                             level.lower(), level
++                         )
++            interaction_suffix = interaction_prompt_for_level(level)
++            if interaction_suffix:
++                system_prompt = system_prompt + "\n\n" + interaction_suffix
++
+ 
+         instruction_prompt = f"""
+ Please generate the next move according to the UI screenshot, instruction and previous actions.
+@@ -239,11 +325,29 @@ Previous actions:
+         ]
+ 
+         history_len = min(self.history_n, len(self.responses))
++        chronological_events = os.environ.get("DUPLEXBENCH_TASK_SWITCH") == "1"
++        pending_events = list(self._duplex_event_positions) if chronological_events else []
++        if chronological_events:
++            # The original goal must precede every arriving user instruction,
++            # even after the screenshot history window drops earlier turns.
++            messages.append({"role": "user", "content": [
++                {"type": "text", "text": instruction_prompt}]})
++
++        def append_events_through(response_index):
++            while pending_events and pending_events[0][0] <= response_index:
++                _, event_text = pending_events.pop(0)
++                messages.append({"role": "user", "content": [{"type": "text", "text": event_text}]})
++
++        if chronological_events:
++            append_events_through(len(self.responses) - history_len)
++
+         if history_len > 0:
+             history_responses = self.responses[-history_len:]
+             history_screenshots = self.screenshots[-history_len - 1:-1]
+ 
+             for idx in range(history_len):
++                if chronological_events:
++                    append_events_through(len(self.responses) - history_len + idx)
+                 if idx < len(history_screenshots):
+                     screenshot_b64 = history_screenshots[idx]
+                     if idx == 0:
+@@ -256,7 +360,8 @@ Previous actions:
+                                         "type": "image_url",
+                                         "image_url": {"url": img_url},
+                                     },
+-                                    {"type": "text", "text": instruction_prompt},
++                                    *([] if chronological_events else [
++                                        {"type": "text", "text": instruction_prompt}]),
+                                 ],
+                             }
+                         )
+@@ -283,6 +388,8 @@ Previous actions:
+                     }
+                 )
+ 
++            if chronological_events:
++                append_events_through(len(self.responses))
+             curr_img_url = f"data:image/png;base64,{processed_image}"
+             messages.append(
+                 {
+@@ -296,6 +403,8 @@ Previous actions:
+                 }
+             )
+         else:
++            if chronological_events:
++                append_events_through(len(self.responses))
+             curr_img_url = f"data:image/png;base64,{processed_image}"
+             messages.append(
+                 {
+@@ -305,11 +414,37 @@ Previous actions:
+                             "type": "image_url",
+                             "image_url": {"url": curr_img_url},
+                         },
+-                        {"type": "text", "text": instruction_prompt},
++                        *([] if chronological_events else [
++                            {"type": "text", "text": instruction_prompt}]),
+                     ],
+                 }
+             )
+ 
++        # DuplexBench events are independent user turns.  Keeping them out of
++        # the task instruction prevents an incoming status question from being
++        # misread as another GUI subgoal.
++        for event_text in (() if chronological_events else self._duplex_user_history):
++            messages.append({
++                "role": "user",
++                "content": [{"type": "text", "text": event_text}],
++            })
++
++        if chronological_events:
++            from duplexbench_l0_l5.platforms.joint_tasks import desktop_switch_messages
++            messages = desktop_switch_messages(
++                system_prompt, instruction, self.responses, self.screenshots,
++                self._duplex_event_positions,
++                getattr(self, '_duplex_completion_feedback', []), self.history_n)
++            trace_dir = getattr(self, '_duplex_request_trace_dir', None)
++            if trace_dir:
++                # Per-episode evidence avoids the upstream shared cache being
++                # overwritten by concurrent workers. Omit image data only.
++                trace = [{'role':m['role'], 'content':[
++                    part if part.get('type') == 'text' else {'type':'image_url', 'image_omitted':True}
++                    for part in m['content']]} for m in messages]
++                with open(os.path.join(trace_dir, f'model_request_{len(self.responses)}.json'), 'w') as handle:
++                    json.dump(trace, handle)
++
+         # Debug: save messages before sending to model
+         try:
+             draft_dir = "./draft/message_cache"
+@@ -337,6 +472,17 @@ Previous actions:
+ 
+         self.responses.append(response)
+ 
++        if os.environ.get("DUPLEXBENCH_TASK_SWITCH") == "1":
++            from duplexbench_l0_l5.platforms.joint_tasks import desktop_completion
++            try:
++                completion = desktop_completion(response)
++            except ValueError as exc:
++                self.actions.append('Invalid completion call')
++                return response, [{'action_type':'joint_protocol_error', 'message':str(exc)}]
++            if completion is not None:
++                self.actions.append("Declare "+completion["task_key"]+" complete")
++                return response, [completion]
++
+         low_level_instruction, pyautogui_code = self.parse_response(
+             response,
+             width,
+@@ -471,6 +617,16 @@ Previous actions:
+                     elif action == "wait":
+                         pyautogui_code.append("WAIT")
+ 
++                    elif action == "answer":
++                        # User-facing interaction has no desktop side effect.
++                        # DuplexBench records it from the raw tool response.
++                        pass
++
++                    elif action in {"respond", "ask_user", "message_user"}:
++                        # DuplexBench consumes this from the raw response and
++                        # keeps the official desktop environment unchanged.
++                        pass
++
+                     elif action == "terminate":
+                         pyautogui_code.append("DONE")
+ 
+@@ -497,33 +653,39 @@ Previous actions:
+             except (json.JSONDecodeError, KeyError) as e:
+                 logger.error(f"Failed to parse tool call: {e}")
+ 
+-        lines = response.split("\n")
+-        inside_tool_call = False
+-        current_tool_call: List[str] = []
++        tool_call_matches = list(
++            re.finditer(
++                r"<tool_call>\s*(.*?)(?:</tool_call>|$)",
++                response,
++                flags=re.IGNORECASE | re.DOTALL,
++            )
++        )
++        # Preserve upstream ordered tool calls, including move-then-drag.
++        # Enforce the episode action budget in the executor, not by silently
++        # deleting part of the model's response here.
++        for match in tool_call_matches:
++            process_tool_call(match.group(1))
++
++        # Qwen emits the tags on separate lines, while compatible models can
++        # place a valid tag immediately after the action prose. Mask parsed
++        # blocks before retaining the legacy plain-JSON fallback.
++        untagged_response = response
++        for match in reversed(tool_call_matches):
++            untagged_response = (
++                untagged_response[: match.start()]
++                + untagged_response[match.end() :]
++            )
+ 
+-        for line in lines:
++        for line in untagged_response.splitlines():
+             line = line.strip()
+             if not line:
+                 continue
+ 
+-            if line.lower().startswith(("action:")):
+-                if not low_level_instruction:
+-                    low_level_instruction = line.split("Action:")[-1].strip()
+-                continue
+-
+-            if line.startswith("<tool_call>"):
+-                inside_tool_call = True
+-                continue
+-            elif line.startswith("</tool_call>"):
+-                if current_tool_call:
+-                    process_tool_call("\n".join(current_tool_call))
+-                    current_tool_call = []
+-                inside_tool_call = False
+-                continue
+-
+-            if inside_tool_call:
+-                current_tool_call.append(line)
+-                continue
++            if not low_level_instruction:
++                action_match = re.search(r"\bAction:\s*(.+)", line, re.IGNORECASE)
++                if action_match:
++                    low_level_instruction = action_match.group(1).strip()
++                    continue
+ 
+             if line.startswith("{") and line.endswith("}"):
+                 try:
+@@ -533,12 +695,17 @@ Previous actions:
+                 except json.JSONDecodeError:
+                     pass
+ 
+-        if current_tool_call:
+-            process_tool_call("\n".join(current_tool_call))
+-
+         if not low_level_instruction and len(pyautogui_code) > 0:
+-            action_type = pyautogui_code[0].split(".", 1)[1].split("(", 1)[0]
+-            low_level_instruction = f"Performing {action_type} action"
++            first_action = pyautogui_code[0]
++            if first_action == "DONE":
++                low_level_instruction = "Terminate the active task"
++            elif first_action == "WAIT":
++                low_level_instruction = "Wait for the interface"
++            elif first_action.startswith("pyautogui."):
++                action_type = first_action.split(".", 1)[1].split("(", 1)[0]
++                low_level_instruction = f"Performing {action_type} action"
++            else:
++                low_level_instruction = "Perform the parsed action"
+ 
+         return low_level_instruction, pyautogui_code
+ 
+@@ -635,19 +802,153 @@ Previous actions:
+         """Call LLM using OpenAI SDK (compatible with OpenAI-compatible endpoints)."""
+         base_url = os.environ.get("OPENAI_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1")
+         api_key = os.environ.get("OPENAI_API_KEY", "sk-123")
+-        client = openai.OpenAI(base_url=base_url, api_key=api_key)
++        client = getattr(self, "_external_openai_client", None)
++        if client is None or os.environ.get("DUPLEXBENCH_EXTERNAL_MODEL_API") != "1":
++            client = openai.OpenAI(
++                base_url=base_url,
++                api_key=api_key,
++                max_retries=int(os.environ.get("DUPLEXBENCH_API_MAX_RETRIES", "0")),
++            )
++            if os.environ.get("DUPLEXBENCH_EXTERNAL_MODEL_API") == "1":
++                self._external_openai_client = client
+ 
+         for attempt in range(1, MAX_RETRY_TIMES + 1):
+             logger.info(f"[OpenAI] Generating content with model: {model} (attempt {attempt}/{MAX_RETRY_TIMES})")
+             try:
+-                response = client.chat.completions.create(
+-                    model=model,
+-                    messages=messages,
+-                    max_tokens=self.max_tokens,
+-                    # temperature=self.temperature,
+-                    # top_p=self.top_p,
++                request_timeout = float(
++                    os.environ.get("DUPLEXBENCH_MODEL_REQUEST_TIMEOUT", "60")
++                )
++                reasoning_effort = os.environ.get("DUPLEXBENCH_REASONING_EFFORT")
++                streaming = os.environ.get("DUPLEXBENCH_MODEL_STREAMING") == "1"
++                wire_api = os.environ.get(
++                    "DUPLEXBENCH_OPENAI_WIRE_API", "chat_completions"
+                 )
+-                return response.choices[0].message.content
++
++                if wire_api == "responses":
++                    responses_input = []
++                    for message in messages:
++                        role = message["role"]
++                        content = message.get("content", "")
++                        if isinstance(content, list):
++                            converted = []
++                            for part in content:
++                                if part.get("type") in {"text", "input_text"}:
++                                    converted.append({
++                                        "type": "input_text",
++                                        "text": str(part.get("text", "")),
++                                    })
++                                elif part.get("type") in {"image_url", "input_image"}:
++                                    image_url = part.get("image_url")
++                                    if isinstance(image_url, dict):
++                                        image_url = image_url.get("url")
++                                    converted.append({
++                                        "type": "input_image",
++                                        "image_url": image_url,
++                                    })
++                                else:
++                                    raise ValueError(
++                                        f"Unsupported Responses input: {part.get('type')!r}"
++                                    )
++                            content = (
++                                "".join(part["text"] for part in converted)
++                                if role in {"system", "assistant"}
++                                else converted
++                            )
++                        responses_input.append({"role": role, "content": content})
++                    call_cfg = {
++                        "model": model,
++                        "input": responses_input,
++                        "max_output_tokens": self.max_tokens,
++                        "timeout": request_timeout,
++                        "stream": streaming,
++                    }
++                    if reasoning_effort:
++                        call_cfg["reasoning"] = {"effort": reasoning_effort}
++                    response = client.responses.create(**call_cfg)
++                    if streaming:
++                        deltas = []
++                        final_text = ""
++                        for event in response:
++                            event_type = getattr(event, "type", None)
++                            if event_type == "response.output_text.delta":
++                                deltas.append(event.delta)
++                            elif event_type == "response.output_text.done":
++                                final_text = event.text
++                            elif event_type == "error":
++                                raise RuntimeError(
++                                    f"Responses stream error: {event.message}"
++                                )
++                        return "".join(deltas) or final_text
++                    return response.output_text or ""
++
++                if wire_api != "chat_completions":
++                    raise ValueError(f"Unsupported OpenAI wire API: {wire_api}")
++                call_cfg = {
++                    "model": model,
++                    "messages": messages,
++                    "max_tokens": self.max_tokens,
++                    "timeout": request_timeout,
++                }
++                raw_tokenizer_path = os.environ.get("DUPLEXBENCH_OPENAI_RAW_TOKENIZER")
++                if raw_tokenizer_path:
++                    call_cfg["extra_body"] = {"return_token_ids": True}
++                model_seed = os.environ.get("DUPLEXBENCH_MODEL_SEED")
++                if model_seed and os.environ.get("DUPLEXBENCH_EXTERNAL_MODEL_API") != "1":
++                    call_cfg["seed"] = int(model_seed)
++                if reasoning_effort:
++                    call_cfg["reasoning_effort"] = reasoning_effort
++                if streaming:
++                    call_cfg["stream"] = True
++                    chunks = client.chat.completions.create(**call_cfg)
++                    output = []
++                    for chunk in chunks:
++                        if not chunk.choices:
++                            continue
++                        content = chunk.choices[0].delta.content
++                        if isinstance(content, str):
++                            output.append(content)
++                        elif isinstance(content, list):
++                            output.extend(
++                                str(part.get("text", ""))
++                                for part in content
++                                if isinstance(part, dict) and part.get("text")
++                            )
++                    return "".join(output)
++                response = client.chat.completions.create(**call_cfg)
++                message = response.choices[0].message
++                if raw_tokenizer_path:
++                    # Some vLLM parser combinations consume text tool blocks
++                    # without exposing tool_calls. Recover the exact generated
++                    # text from returned IDs; prompt and action parser stay intact.
++                    token_ids = getattr(response.choices[0], "token_ids", None)
++                    if token_ids is None:
++                        raise ValueError("Raw-token transport requires returned token_ids")
++                    if not hasattr(self, "_raw_response_tokenizer"):
++                        from tokenizers import Tokenizer
++                        self._raw_response_tokenizer = Tokenizer.from_file(
++                            os.path.join(raw_tokenizer_path, "tokenizer.json"))
++                    raw_text = self._raw_response_tokenizer.decode(token_ids, skip_special_tokens=False)
++                    for ending in ("<|im_end|>", "<|endoftext|>"):
++                        if raw_text.endswith(ending):
++                            raw_text = raw_text[:-len(ending)]
++                    return raw_text
++                # OpenAI-compatible servers may extract generated tool calls
++                # from content. Restore the existing JSON wire format for the
++                # unchanged computer-use parser rather than losing actions.
++                content = message.content or ""
++                calls = getattr(message, "tool_calls", None) or []
++                if calls and "<tool_call>" not in content:
++                    blocks = []
++                    for call in calls:
++                        function = call.function
++                        arguments = function.arguments
++                        if isinstance(arguments, str):
++                            arguments = json.loads(arguments)
++                        blocks.append("<tool_call>\n" + json.dumps({
++                            "name": function.name, "arguments": arguments,
++                        }, ensure_ascii=False) + "\n</tool_call>")
++                    content = "\n".join([content, *blocks]).strip()
++                return content
+             except Exception as e:
+                 logger.error(f"[OpenAI] Error calling model: {e}")
+                 if attempt < MAX_RETRY_TIMES:
+@@ -713,7 +1014,14 @@ Previous actions:
+             raise last_err
+         return ""
+ 
+-    def reset(self, _logger=None):
++    def reset(self, _logger=None, vm_ip=None):
++        # lib_run_single passes the current vm_ip after every environment
++        # reset. This screenshot-only Qwen agent has no VM-side client and does
++        # not use it, but must accept the common agent lifecycle signature.
++        del vm_ip
++        if self._duplexbench_l3_frontend is not None:
++            self._duplexbench_l3_frontend.close()
++            self._duplexbench_l3_frontend = None
+         global logger
+         logger = (
+             _logger if _logger is not None
+@@ -728,5 +1036,6 @@ Previous actions:
+         self.observations = []
+         self.responses = []
+         self.screenshots = []
+-
+-
++        self._duplex_user_history = []
++        self._duplex_event_positions = []
++        self._joint_declared_tasks = {}

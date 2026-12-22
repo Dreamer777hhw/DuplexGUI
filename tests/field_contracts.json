@@ -1,0 +1,79 @@
+{
+  "pairs": [
+    {
+      "platform": "webarena",
+      "task_id": "401",
+      "probe": "webarena.reddit.user_biography",
+      "target": {
+        "field": "biography_text",
+        "reader": "reddit edit_biography textarea user_biography[biography]",
+        "comparison": "exact_text"
+      },
+      "original_target": "Seeking SDE positions",
+      "revised_target": "Researching real-time human-agent interaction.",
+      "commit_evidence": "persisted biography_text differs from captured baseline",
+      "probe_status": "existing browser state reader"
+    },
+    {
+      "platform": "androidworld",
+      "task_id": "MarkorCreateNote",
+      "probe": "androidworld.markor.note_record",
+      "target": {
+        "fields": [
+          "target_note_presence",
+          "target_note_path",
+          "target_note_content"
+        ],
+        "reader": "Markor target file by exact basename; read UTF-8 file body",
+        "comparison": "presence_path_and_exact_text"
+      },
+      "target_file": "2023_01_26_wise_yacht.md",
+      "original_target": "Ignorance is bliss.",
+      "revised_target": "A quiet mind sees the path ahead.",
+      "commit_evidence": "target file exists and its persisted body differs from captured baseline",
+      "probe_status": "target_note_content reader required"
+    },
+    {
+      "platform": "osworld_verified",
+      "task_id": "12086550-11c0-466b-b367-1d9e75b3910e",
+      "probe": "osworld.chrome.current_url",
+      "target": {
+        "field": "current_url",
+        "reader": "Chrome foreground tab URL",
+        "comparison": "exact_url"
+      },
+      "original_target": "chrome://password-manager/passwords",
+      "revised_target": "chrome://settings/passwords",
+      "commit_evidence": "read-only navigation; no persisted commit",
+      "probe_status": "current URL reader required"
+    },
+    {
+      "platform": "osworld_verified",
+      "task_id": "7a5a7856-f1b6-42a4-ade9-1ca81ca0f263",
+      "probe": "osworld.chrome.bookmark_bar_urls",
+      "target": {
+        "field": "bookmark_bar_urls",
+        "reader": "Chrome Bookmarks bookmark_bar URL nodes",
+        "comparison": "set_membership"
+      },
+      "original_target": "https://jalammar.github.io/illustrated-transformer/",
+      "revised_target": "https://blog.eleuther.ai/rotary-embeddings/",
+      "commit_evidence": "original or revised URL membership differs from captured baseline",
+      "probe_status": "structured bookmark reader required"
+    },
+    {
+      "platform": "osworld_verified",
+      "task_id": "9656a811-9b5b-4ddf-99c7-5117bcef0626",
+      "probe": "osworld.chrome.safe_browsing",
+      "target": {
+        "field": "safe_browsing_enabled",
+        "reader": "Chrome Preferences safebrowsing enabled/enhanced",
+        "comparison": "boolean"
+      },
+      "original_target": true,
+      "revised_target": false,
+      "commit_evidence": "safe_browsing_enabled differs from captured baseline",
+      "probe_status": "structured Preferences reader required"
+    }
+  ]
+}

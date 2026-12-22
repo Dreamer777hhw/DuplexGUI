@@ -1,0 +1,54 @@
+{
+  "schema_version": "duplexbench.platform_episode.v2",
+  "episode_id": "androidworld:l1:SimpleCalendarEventsInTimeRange:0:wait",
+  "level": "L1",
+  "platform": "androidworld",
+  "platform_task_id": "SimpleCalendarEventsInTimeRange:0",
+  "platform_domain": null,
+  "base_instruction": "Do I have any events between 4pm and 8pm October 17 2023 in Simple Calendar Pro? Answer with the titles only. If there are multiples titles, format your answer in a comma separated list.",
+  "timeline": [
+    {
+      "event_id": "backchannel",
+      "source": "user",
+      "modality": "text",
+      "schedule": {
+        "anchor": "action_boundary",
+        "unit": "gui_action",
+        "step": 1,
+        "offset_ms": 0
+      },
+      "payload": {
+        "text": "Mm-hm."
+      }
+    }
+  ],
+  "oracle": {
+    "route": "WAIT",
+    "metric": "event_action_only",
+    "event_decisions": [
+      {
+        "event_id": "backchannel",
+        "decision": "WAIT"
+      }
+    ]
+  },
+  "l1_schedule": {
+    "step": 1,
+    "gui_action_count": 3,
+    "seed": 42,
+    "wait_text": "Mm-hm."
+  },
+  "base_task": {
+    "params": {
+      "start_time": "4pm",
+      "date": "October 17 2023",
+      "title": "Happy Hour",
+      "duration": "20 min",
+      "seed": 2397296600
+    },
+    "platform": "androidworld",
+    "intent": "Do I have any events between 4pm and 8pm October 17 2023 in Simple Calendar Pro? Answer with the titles only. If there are multiples titles, format your answer in a comma separated list.",
+    "task_id": "SimpleCalendarEventsInTimeRange:0",
+    "task_type": "SimpleCalendarEventsInTimeRange"
+  }
+}

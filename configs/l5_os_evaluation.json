@@ -1,0 +1,8 @@
+{
+  "platform": "osworld",
+  "mode": "trajectory_only",
+  "revision": "collect_then_assistant_review_v1",
+  "reviewer": "assistant_direct_review",
+  "online_evaluation": false,
+  "automatic_paper_adoption": false
+}

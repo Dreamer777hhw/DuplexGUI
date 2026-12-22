@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/QwenLM/Qwen3-VL",
+  "commit": "0dcc180d854f4b132f8059b10bbf0b5fd5dae9ed",
+  "path": "cookbooks/utils/agent_function_call.py",
+  "url": "https://raw.githubusercontent.com/QwenLM/Qwen3-VL/0dcc180d854f4b132f8059b10bbf0b5fd5dae9ed/cookbooks/utils/agent_function_call.py",
+  "sha256": "00cb42e0b6b52bbd5df2b94c0d4718bd4b3e221b198066afce5677754ba7dfb5",
+  "coordinate_reference": "https://github.com/QwenLM/Qwen3-VL/blob/0dcc180d854f4b132f8059b10bbf0b5fd5dae9ed/cookbooks/computer_use.ipynb"
+}

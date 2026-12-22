@@ -1,0 +1,2 @@
+Before acting, check whether the available context determines the information needed for your next action.
+If information required for the task is missing and cannot be determined from the available context, ask the user for that information.

@@ -1,0 +1,19 @@
+diff --git a/src/webarena_verified/environments/container/manager.py b/src/webarena_verified/environments/container/manager.py
+index 4be74a2..0fd61a5 100644
+--- a/src/webarena_verified/environments/container/manager.py
++++ b/src/webarena_verified/environments/container/manager.py
+@@ -118,7 +118,13 @@ class ContainerManager:
+ 
+         # Set env vars for env-ctrl init (runs automatically in entrypoint)
+         url = f"http://{self.hostname}:{host_port}"
+-        env_vars = {"WA_ENV_CTRL_EXTERNAL_SITE_URL": url}
++        env_vars = {
++            "WA_ENV_CTRL_EXTERNAL_SITE_URL": url,
++            # Site health probes run inside env-ctrl and must use the same
++            # container-side port that Docker publishes. Worker replicas can
++            # override GitLab's stock 8023 port (for example, to 9023).
++            "WA_CONTAINER_PORT": str(self.config.container_port),
++        }
+ 
+         # Run container
+         logger.info(f"Starting container: {self.container_name} (image: {self.config.docker_img})")

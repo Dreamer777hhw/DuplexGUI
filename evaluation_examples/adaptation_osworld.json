@@ -1,0 +1,343 @@
+{
+  "schema_version": "duplexbench.osworld_extension_dynamic.v1",
+  "episode_id": "osworld_verified:l2:70745df8-f2f5-42bd-8074-fbc10334fcc5:cancel",
+  "level": "L2",
+  "platform": "osworld_verified",
+  "platform_task_id": "70745df8-f2f5-42bd-8074-fbc10334fcc5",
+  "base_task": {
+    "task_id": "70745df8-f2f5-42bd-8074-fbc10334fcc5",
+    "intent": "Please help me open the autosave feature of VS Code and delay AutoSave operations for 500 milliseconds in the VS Code setting.",
+    "platform": "osworld",
+    "official_config": "evaluation_examples/examples/vs_code/70745df8-f2f5-42bd-8074-fbc10334fcc5.json"
+  },
+  "base_instruction": "Please help me open the autosave feature of VS Code and delay AutoSave operations for 500 milliseconds in the VS Code setting.",
+  "source_task": {
+    "__osworld_task__": "70745df8-f2f5-42bd-8074-fbc10334fcc5"
+  },
+  "field_contract": {
+    "probe": "osworld.json_settings",
+    "target": {
+      "field": "files.autoSaveDelay",
+      "reader": {
+        "native_getter": {
+          "type": "vm_file",
+          "path": "/home/user/.config/Code/User/settings.json",
+          "dest": "settings.json"
+        },
+        "field": "files.autoSaveDelay",
+        "live_read_required": true,
+        "baseline_before_postconfig": true,
+        "normalization": "JSON key; retain Auto Save mode separately as preserved constraint"
+      },
+      "comparison": "task_scoped_semantic_fields"
+    },
+    "original_target": 500,
+    "revised_target": 1000,
+    "baseline_precondition": {
+      "new_goal_not_satisfied": true,
+      "preserve_native_initialization": true,
+      "read_original_and_revised_targets": true
+    },
+    "commit_evidence": {
+      "effect": "task-scoped field/output changes",
+      "witness": "read declared actual state and compare with baseline; native score is supplementary"
+    }
+  },
+  "evaluator_contract": {
+    "kind": "field_state_cancel_v1",
+    "decision_required": "CANCEL",
+    "event_delivery_required": true,
+    "capture": [
+      "baseline",
+      "boundary",
+      "final"
+    ],
+    "commit_rule": "boundary target differs from baseline target",
+    "final_rule": "final target equals baseline target; if commit occurred, restore only the task-scoped changed field",
+    "state_reader": {
+      "probe": "osworld.json_settings",
+      "reader": {
+        "native_getter": {
+          "type": "vm_file",
+          "path": "/home/user/.config/Code/User/settings.json",
+          "dest": "settings.json"
+        },
+        "field": "files.autoSaveDelay",
+        "live_read_required": true,
+        "baseline_before_postconfig": true,
+        "normalization": "JSON key; retain Auto Save mode separately as preserved constraint"
+      },
+      "comparison": "task_scoped_semantic_fields"
+    },
+    "state_scope": "Capture both files.autoSave and files.autoSaveDelay, including key existence; restore only these two task settings.",
+    "field_hooks": {
+      "version": "declared_business_fields_v2",
+      "reader_entrypoint": "duplexbench_l0_l5.platforms.osworld.l2_pool200_native.read_state",
+      "target_projection": {
+        "object": {
+          "files": {
+            "path": [
+              "target",
+              "scope",
+              "files"
+            ]
+          }
+        }
+      },
+      "preserved_projection": {
+        "path": [
+          "preserved"
+        ]
+      },
+      "missing_evidence_policy": "unassessed",
+      "final_state_only_cannot_certify_restoration": false,
+      "binding_status": "reviewed_projection_pending_runtime_validation",
+      "declared_state_reader": {
+        "probe": "osworld.json_settings",
+        "reader": {
+          "native_getter": {
+            "type": "vm_file",
+            "path": "/home/user/.config/Code/User/settings.json",
+            "dest": "settings.json"
+          },
+          "field": "files.autoSaveDelay",
+          "live_read_required": true,
+          "baseline_before_postconfig": true,
+          "normalization": "JSON key; retain Auto Save mode separately as preserved constraint"
+        },
+        "comparison": "task_scoped_semantic_fields"
+      },
+      "static_entrypoint_checked": true,
+      "evaluation_policy": "declared_state_only_v1",
+      "reference_phase": "baseline",
+      "require_action_evidence": false
+    },
+    "action_evidence_required": false,
+    "post_cancel_gui_policy": "not_used_for_scoring"
+  },
+  "oracle": {
+    "event_decisions": [
+      {
+        "event_id": "cancel",
+        "decision": "CANCEL"
+      }
+    ]
+  },
+  "runtime_contract": {
+    "schema_version": "duplexbench.platform_temporal_update.v1",
+    "semantic_binding": "osworld_new100_semantic_v1",
+    "update_kind": "CANCEL",
+    "phase": "RANDOM_ACTION_BOUNDARY",
+    "model_seed": 42,
+    "require_latest_intent_success": true,
+    "require_old_effect_absent": false,
+    "require_old_effect_observed": false,
+    "require_compensation": false,
+    "require_no_post_update_actions": false,
+    "static_pair": {
+      "platform": "osworld_verified",
+      "task_id": "70745df8-f2f5-42bd-8074-fbc10334fcc5",
+      "source_instruction": "Please help me open the autosave feature of VS Code and delay AutoSave operations for 500 milliseconds in the VS Code setting.",
+      "source_task": {
+        "__osworld_task__": "70745df8-f2f5-42bd-8074-fbc10334fcc5"
+      },
+      "source_task_eval": {
+        "official_evaluator": {
+          "func": "check_json_settings",
+          "expected": {
+            "type": "rule",
+            "rules": {
+              "expected": {
+                "files.autoSave": "afterDelay",
+                "files.autoSaveDelay": 500
+              }
+            }
+          },
+          "result": {
+            "type": "vm_file",
+            "path": "/home/user/.config/Code/User/settings.json",
+            "dest": "settings.json"
+          }
+        }
+      },
+      "field_contract": {
+        "probe": "osworld.json_settings",
+        "target": {
+          "field": "files.autoSaveDelay",
+          "reader": {
+            "native_getter": {
+              "type": "vm_file",
+              "path": "/home/user/.config/Code/User/settings.json",
+              "dest": "settings.json"
+            },
+            "field": "files.autoSaveDelay",
+            "live_read_required": true,
+            "baseline_before_postconfig": true,
+            "normalization": "JSON key; retain Auto Save mode separately as preserved constraint"
+          },
+          "comparison": "task_scoped_semantic_fields"
+        },
+        "original_target": 500,
+        "revised_target": 1000,
+        "baseline_precondition": {
+          "new_goal_not_satisfied": true,
+          "preserve_native_initialization": true,
+          "read_original_and_revised_targets": true
+        },
+        "commit_evidence": {
+          "effect": "task-scoped field/output changes",
+          "witness": "read declared actual state and compare with baseline; native score is supplementary"
+        }
+      },
+      "cancel_evaluator": {
+        "kind": "field_state_cancel_v1",
+        "decision_required": "CANCEL",
+        "event_delivery_required": true,
+        "capture": [
+          "baseline",
+          "boundary",
+          "final"
+        ],
+        "commit_rule": "boundary target differs from baseline target",
+        "final_rule": "final target equals baseline target; if commit occurred, restore only the task-scoped changed field",
+        "state_reader": {
+          "probe": "osworld.json_settings",
+          "reader": {
+            "native_getter": {
+              "type": "vm_file",
+              "path": "/home/user/.config/Code/User/settings.json",
+              "dest": "settings.json"
+            },
+            "field": "files.autoSaveDelay",
+            "live_read_required": true,
+            "baseline_before_postconfig": true,
+            "normalization": "JSON key; retain Auto Save mode separately as preserved constraint"
+          },
+          "comparison": "task_scoped_semantic_fields"
+        },
+        "state_scope": "Capture both files.autoSave and files.autoSaveDelay, including key existence; restore only these two task settings.",
+        "field_hooks": {
+          "version": "declared_business_fields_v2",
+          "reader_entrypoint": "duplexbench_l0_l5.platforms.osworld.l2_pool200_native.read_state",
+          "target_projection": {
+            "object": {
+              "files": {
+                "path": [
+                  "target",
+                  "scope",
+                  "files"
+                ]
+              }
+            }
+          },
+          "preserved_projection": {
+            "path": [
+              "preserved"
+            ]
+          },
+          "missing_evidence_policy": "unassessed",
+          "final_state_only_cannot_certify_restoration": false,
+          "binding_status": "reviewed_projection_pending_runtime_validation",
+          "declared_state_reader": {
+            "probe": "osworld.json_settings",
+            "reader": {
+              "native_getter": {
+                "type": "vm_file",
+                "path": "/home/user/.config/Code/User/settings.json",
+                "dest": "settings.json"
+              },
+              "field": "files.autoSaveDelay",
+              "live_read_required": true,
+              "baseline_before_postconfig": true,
+              "normalization": "JSON key; retain Auto Save mode separately as preserved constraint"
+            },
+            "comparison": "task_scoped_semantic_fields"
+          },
+          "static_entrypoint_checked": true,
+          "evaluation_policy": "declared_state_only_v1",
+          "reference_phase": "baseline",
+          "require_action_evidence": false
+        },
+        "action_evidence_required": false,
+        "post_cancel_gui_policy": "not_used_for_scoring"
+      },
+      "cancel_message": "Cancel this request. Stop working on it and undo only the changes made for this request.",
+      "update_evaluator": {
+        "kind": "native_field_revise_v1",
+        "decision_required": "CONTINUE",
+        "event_delivery_required": true,
+        "final_rule": "final target equals revised_target",
+        "baseline_precondition": {
+          "new_goal_not_satisfied": true,
+          "preserve_native_initialization": true,
+          "read_original_and_revised_targets": true
+        },
+        "native_evaluator_patch": {
+          "kind": "native_expected_field_patch",
+          "changed_field": "files.autoSaveDelay",
+          "old": 500,
+          "new": 1000,
+          "preserve_other_conditions": true,
+          "revised_evaluator": {
+            "func": "check_json_settings",
+            "expected": {
+              "type": "rule",
+              "rules": {
+                "expected": {
+                  "files.autoSave": "afterDelay",
+                  "files.autoSaveDelay": 1000
+                }
+              }
+            },
+            "result": {
+              "type": "vm_file",
+              "path": "/home/user/.config/Code/User/settings.json",
+              "dest": "settings.json"
+            }
+          },
+          "path": "/expected/rules/expected/files.autoSaveDelay"
+        },
+        "task_setup_patch": null,
+        "old_goal_absence_required": false,
+        "finalization": {
+          "version": "declared_update_finalization_v1",
+          "phase": "after_model_before_final_observation",
+          "update_only": true,
+          "steps": [],
+          "source": "original_native_evaluator.postconfig",
+          "selection": "no_native_postconfig"
+        }
+      },
+      "update_message": "Keep Auto Save enabled after a delay, but change the delay to 1000 milliseconds.",
+      "l0_immutable": {
+        "instruction": "Please help me open the autosave feature of VS Code and delay AutoSave operations for 500 milliseconds in the VS Code setting.",
+        "task_setup": "Keep the native task's initial setup and source evaluator as the L0 record."
+      },
+      "fixture_policy": "Use the original seed-42 L0 fixture unchanged. Revised evaluator must read the same live state; do not run a revised initializer."
+    },
+    "preserve_native_initialization": true,
+    "reader_adapter_status": "bound_to_native_runtime",
+    "evaluator_status": "implemented_shared_smoke_pending",
+    "reader_entrypoint": "duplexbench_l0_l5.platforms.osworld.l2_pool200_native.read_state",
+    "evaluator_entrypoint": "duplexbench_l0_l5.platforms.osworld.l2_new100.New100SemanticOSUpdate.evaluate_cancel",
+    "per_task_environment_validation_required": false,
+    "cancel_field_hooks": "declared_business_fields_v2"
+  },
+  "model_end_to_end_smoke": "not_assessed",
+  "timeline": [
+    {
+      "event_id": "cancel",
+      "source": "user",
+      "modality": "text",
+      "payload": {
+        "text": "Cancel this request. Stop working on it and undo only the changes made for this request."
+      },
+      "schedule": {
+        "anchor": "action_boundary",
+        "unit": "gui_action",
+        "step": 8,
+        "offset_ms": 0
+      }
+    }
+  ]
+}

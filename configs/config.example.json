@@ -1,0 +1,52 @@
+{
+  "environments": {
+    "__SHOPPING__": {
+      "urls": [
+        "http://localhost:7770"
+      ],
+      "active_url_idx": 0,
+      "credentials": {
+        "username": "",
+        "password": ""
+      }
+    },
+    "__SHOPPING_ADMIN__": {
+      "urls": [
+        "http://localhost:7780/admin"
+      ],
+      "active_url_idx": 0,
+      "use_header_login": true,
+      "credentials": {
+        "username": "",
+        "password": ""
+      }
+    },
+    "__REDDIT__": {
+      "urls": [
+        "http://localhost:9999"
+      ],
+      "active_url_idx": 0,
+      "credentials": {
+        "username": "",
+        "password": ""
+      }
+    },
+    "__GITLAB__": {
+      "urls": [
+        "http://localhost:8023"
+      ],
+      "active_url_idx": 0,
+      "credentials": {
+        "username": "",
+        "password": ""
+      }
+    },
+    "__MAP__": {
+      "urls": [
+        "http://localhost:3030"
+      ],
+      "active_url_idx": 0,
+      "credentials": {}
+    }
+  }
+}

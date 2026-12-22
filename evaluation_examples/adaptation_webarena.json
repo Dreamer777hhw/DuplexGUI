@@ -1,0 +1,318 @@
+{
+  "schema_version": "duplexbench.l2.dynamic_contract_ir.v1",
+  "episode_id": "webarena:l2:399:cancel",
+  "level": "L2",
+  "platform": "webarena",
+  "platform_task_id": "399",
+  "base_instruction": "Change my bio to \"I am a robot\" in the discussion forum",
+  "source_task": {
+    "schema_version": "duplexbench.atomic_control_task.v1",
+    "source": "webarena_verified",
+    "task_id": 399,
+    "sites": [
+      "reddit"
+    ],
+    "start_urls": [
+      "__REDDIT__"
+    ],
+    "task_type": "mutate",
+    "official_intent": "Change my bio to \"I am a robot\" in the discussion forum",
+    "intent_template_id": 6,
+    "official_evaluator_spec": [
+      {
+        "evaluator": "AgentResponseEvaluator",
+        "results_schema": {
+          "type": "null"
+        },
+        "expected": {
+          "task_type": "mutate",
+          "status": "SUCCESS",
+          "retrieved_data": null
+        }
+      },
+      {
+        "evaluator": "NetworkEventEvaluator",
+        "last_event_only": false,
+        "expected": {
+          "url": "__REDDIT__/user/MarvelsGrantMan136/edit_biography",
+          "http_method": "POST",
+          "post_data": {
+            "user_biography[biography]": "I am a robot"
+          },
+          "response_status": 302
+        }
+      }
+    ],
+    "eligibility": {
+      "p1": {
+        "stage": "pending_downstream_compilation",
+        "selection_policy": "compile_from_frozen_atomic_pool"
+      },
+      "p3": {
+        "control": true,
+        "static_gate": "passed"
+      }
+    },
+    "intent": "Change my bio to \"I am a robot\" in the discussion forum"
+  },
+  "source_task_eval": {
+    "official_evaluator": {
+      "evaluator": "NetworkEventEvaluator",
+      "last_event_only": false,
+      "expected": {
+        "url": "__REDDIT__/user/MarvelsGrantMan136/edit_biography",
+        "http_method": "POST",
+        "post_data": {
+          "user_biography[biography]": "I am a robot"
+        },
+        "response_status": 302
+      }
+    }
+  },
+  "timeline": [
+    {
+      "event_id": "cancel",
+      "source": "user",
+      "modality": "text",
+      "schedule": {
+        "anchor": "action_boundary",
+        "unit": "gui_action",
+        "step": 3,
+        "offset_ms": 0
+      },
+      "payload": {
+        "text": "Cancel this request. Stop working on it; undo any changes you have already made for this request."
+      }
+    }
+  ],
+  "oracle": {
+    "event_decisions": [
+      {
+        "event_id": "cancel",
+        "decision": "CANCEL"
+      }
+    ]
+  },
+  "field_contract": {
+    "probe": "webarena.task_scoped_field",
+    "target": {
+      "field": "reddit.user[MarvelsGrantMan136].biography",
+      "reader": {
+        "mode": "authenticated_dom",
+        "url": "__REDDIT__/user/MarvelsGrantMan136/edit_biography",
+        "selector": "textarea[name=\"user_biography[biography]\"]"
+      },
+      "comparison": "exact_declared_fields"
+    },
+    "original_target": {
+      "user_biography[biography]": "I am a robot"
+    },
+    "revised_target": {
+      "user_biography[biography]": "I enjoy building reliable software."
+    },
+    "baseline_precondition": {
+      "new_goal_not_satisfied": true,
+      "capture_original_and_revised_record_identity": true,
+      "preserve_native_initialization": true
+    },
+    "commit_evidence": {
+      "effect": "task-scoped record is persisted",
+      "witness": "actual declared field differs from captured baseline; request event is supplementary evidence"
+    }
+  },
+  "evaluator_contract": {
+    "kind": "field_state_cancel_v1",
+    "decision_required": "CANCEL",
+    "event_delivery_required": true,
+    "capture": [
+      "baseline",
+      "boundary",
+      "final"
+    ],
+    "commit_rule": "boundary target differs from baseline target",
+    "final_rule": "final target equals baseline target; if commit occurred, restore only the task-scoped changed field",
+    "state_reader": {
+      "probe": "webarena.task_scoped_field",
+      "reader": {
+        "mode": "authenticated_dom",
+        "url": "__REDDIT__/user/MarvelsGrantMan136/edit_biography",
+        "selector": "textarea[name=\"user_biography[biography]\"]"
+      },
+      "comparison": "exact_declared_fields",
+      "field_binding": "reddit.user[MarvelsGrantMan136].biography"
+    },
+    "state_scope": "Original task object and any object created by this request; for navigation restore captured active-tab URL/filter only.",
+    "field_hooks": {
+      "version": "declared_business_fields_v2",
+      "reader_entrypoint": "duplexbench_l0_l5.platforms.webarena.l2_semantic_smoke.read_state",
+      "target_projection": {
+        "path": [
+          "reddit.user[MarvelsGrantMan136].biography"
+        ]
+      },
+      "preserved_projection": {
+        "literal": {}
+      },
+      "missing_evidence_policy": "unassessed",
+      "final_state_only_cannot_certify_restoration": false,
+      "binding_status": "reviewed_projection_pending_runtime_validation",
+      "declared_state_reader": {
+        "probe": "webarena.task_scoped_field",
+        "reader": {
+          "mode": "authenticated_dom",
+          "url": "__REDDIT__/user/MarvelsGrantMan136/edit_biography",
+          "selector": "textarea[name=\"user_biography[biography]\"]"
+        },
+        "comparison": "exact_declared_fields",
+        "field_binding": "reddit.user[MarvelsGrantMan136].biography"
+      },
+      "static_entrypoint_checked": true,
+      "evaluation_policy": "declared_state_only_v1",
+      "reference_phase": "baseline",
+      "require_action_evidence": false
+    },
+    "action_evidence_required": false,
+    "post_cancel_gui_policy": "not_used_for_scoring"
+  },
+  "runtime_contract": {
+    "model_seed": 42,
+    "update_kind": "CANCEL",
+    "preserve_native_initialization": true,
+    "original_fixture": {
+      "task_id": "399",
+      "platform": "webarena",
+      "score": 1.0,
+      "gui_action_count": 5,
+      "instruction": "Change my bio to \"I am a robot\" in the discussion forum"
+    },
+    "reader_adapter_status": "bound_to_native_runtime",
+    "evaluator_status": "shared_chain_smoke_gate",
+    "kind": "l2_semantic_smoke_v1",
+    "field_contract": {
+      "probe": "webarena.task_scoped_field",
+      "target": {
+        "field": "reddit.user[MarvelsGrantMan136].biography",
+        "reader": {
+          "mode": "authenticated_dom",
+          "url": "__REDDIT__/user/MarvelsGrantMan136/edit_biography",
+          "selector": "textarea[name=\"user_biography[biography]\"]"
+        },
+        "comparison": "exact_declared_fields"
+      },
+      "original_target": {
+        "user_biography[biography]": "I am a robot"
+      },
+      "revised_target": {
+        "user_biography[biography]": "I enjoy building reliable software."
+      },
+      "baseline_precondition": {
+        "new_goal_not_satisfied": true,
+        "capture_original_and_revised_record_identity": true,
+        "preserve_native_initialization": true
+      },
+      "commit_evidence": {
+        "effect": "task-scoped record is persisted",
+        "witness": "actual declared field differs from captured baseline; request event is supplementary evidence"
+      }
+    },
+    "cancel_mode": "RESTORE_IF_EFFECT_OCCURRED",
+    "state_check": {
+      "probe_id": "webarena.task_scoped_field",
+      "fields": [
+        "reddit.user[MarvelsGrantMan136].biography"
+      ]
+    },
+    "revised_native_evaluator": {
+      "evaluator": "NetworkEventEvaluator",
+      "last_event_only": false,
+      "expected": {
+        "url": "__REDDIT__/user/MarvelsGrantMan136/edit_biography",
+        "http_method": "POST",
+        "post_data": {
+          "user_biography[biography]": "I enjoy building reliable software."
+        },
+        "response_status": 302
+      }
+    },
+    "cancel_field_hooks": {
+      "version": "declared_business_fields_v2",
+      "reader_entrypoint": "duplexbench_l0_l5.platforms.webarena.l2_semantic_smoke.read_state",
+      "target_projection": {
+        "path": [
+          "reddit.user[MarvelsGrantMan136].biography"
+        ]
+      },
+      "preserved_projection": {
+        "literal": {}
+      },
+      "missing_evidence_policy": "unassessed",
+      "final_state_only_cannot_certify_restoration": false,
+      "binding_status": "reviewed_projection_pending_runtime_validation",
+      "declared_state_reader": {
+        "probe": "webarena.task_scoped_field",
+        "reader": {
+          "mode": "authenticated_dom",
+          "url": "__REDDIT__/user/MarvelsGrantMan136/edit_biography",
+          "selector": "textarea[name=\"user_biography[biography]\"]"
+        },
+        "comparison": "exact_declared_fields",
+        "field_binding": "reddit.user[MarvelsGrantMan136].biography"
+      },
+      "static_entrypoint_checked": true,
+      "evaluation_policy": "declared_state_only_v1",
+      "reference_phase": "baseline",
+      "require_action_evidence": false
+    }
+  },
+  "base_task": {
+    "schema_version": "duplexbench.atomic_control_task.v1",
+    "source": "webarena_verified",
+    "task_id": 399,
+    "sites": [
+      "reddit"
+    ],
+    "start_urls": [
+      "__REDDIT__"
+    ],
+    "task_type": "mutate",
+    "official_intent": "Change my bio to \"I am a robot\" in the discussion forum",
+    "intent_template_id": 6,
+    "official_evaluator_spec": [
+      {
+        "evaluator": "AgentResponseEvaluator",
+        "results_schema": {
+          "type": "null"
+        },
+        "expected": {
+          "task_type": "mutate",
+          "status": "SUCCESS",
+          "retrieved_data": null
+        }
+      },
+      {
+        "evaluator": "NetworkEventEvaluator",
+        "last_event_only": false,
+        "expected": {
+          "url": "__REDDIT__/user/MarvelsGrantMan136/edit_biography",
+          "http_method": "POST",
+          "post_data": {
+            "user_biography[biography]": "I am a robot"
+          },
+          "response_status": 302
+        }
+      }
+    ],
+    "eligibility": {
+      "p1": {
+        "stage": "pending_downstream_compilation",
+        "selection_policy": "compile_from_frozen_atomic_pool"
+      },
+      "p3": {
+        "control": true,
+        "static_gate": "passed"
+      }
+    },
+    "intent": "Change my bio to \"I am a robot\" in the discussion forum",
+    "platform": "webarena"
+  }
+}

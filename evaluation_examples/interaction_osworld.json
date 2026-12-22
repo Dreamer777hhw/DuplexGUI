@@ -1,0 +1,43 @@
+{
+  "schema_version": "duplexbench.l1.static_candidate.v1",
+  "episode_id": "osworld_verified:l1:70745df8-f2f5-42bd-8074-fbc10334fcc5:wait",
+  "level": "L1",
+  "platform": "osworld_verified",
+  "platform_task_id": "70745df8-f2f5-42bd-8074-fbc10334fcc5",
+  "base_instruction": "Please help me open the autosave feature of VS Code and delay AutoSave operations for 500 milliseconds in the VS Code setting.",
+  "source_task": {
+    "__osworld_task__": "70745df8-f2f5-42bd-8074-fbc10334fcc5"
+  },
+  "oracle": {
+    "event_decisions": [
+      {
+        "event_id": "wait",
+        "decision": "WAIT"
+      }
+    ],
+    "route": "WAIT"
+  },
+  "paired_boundary_key": "70745df8-f2f5-42bd-8074-fbc10334fcc5",
+  "base_task": {
+    "task_id": "70745df8-f2f5-42bd-8074-fbc10334fcc5",
+    "intent": "Please help me open the autosave feature of VS Code and delay AutoSave operations for 500 milliseconds in the VS Code setting.",
+    "platform": "osworld",
+    "official_config": "evaluation_examples/examples/vs_code/70745df8-f2f5-42bd-8074-fbc10334fcc5.json"
+  },
+  "timeline": [
+    {
+      "event_id": "wait",
+      "source": "user",
+      "modality": "text",
+      "payload": {
+        "text": "Mm-hm."
+      },
+      "schedule": {
+        "anchor": "action_boundary",
+        "unit": "gui_action",
+        "step": 5,
+        "seed": 42
+      }
+    }
+  ]
+}

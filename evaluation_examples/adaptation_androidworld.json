@@ -1,0 +1,237 @@
+{
+  "schema_version": "duplexbench.l2.dynamic_contract_ir.v1",
+  "episode_id": "androidworld:l2:MarkorMoveNote:0:cancel",
+  "level": "L2",
+  "platform": "androidworld",
+  "platform_task_id": "MarkorMoveNote:0",
+  "base_instruction": "In Markor, move the note 8zum_friendly_penguin.txt from WorkProjects to CodeSnippets.",
+  "source_task": {
+    "task_id": "MarkorMoveNote:0",
+    "task_type": "MarkorMoveNote",
+    "task_idx": 0,
+    "goal": "In Markor, move the note 8zum_friendly_penguin.txt from WorkProjects to CodeSnippets.",
+    "template": "In Markor, move the note {file_name} from {source_folder} to {destination_folder}.",
+    "suite_seed": 42,
+    "task_family": "android_world"
+  },
+  "source_task_eval": {
+    "evaluator_class": "android_world.task_evals.single.markor.MarkorMoveNote",
+    "source_instance": {
+      "task_id": "MarkorMoveNote:0",
+      "task_idx": 0,
+      "suite_seed": 42
+    },
+    "initial_params": {
+      "file_name": "8zum_friendly_penguin.txt",
+      "source_folder": "WorkProjects",
+      "destination_folder": "CodeSnippets"
+    }
+  },
+  "timeline": [
+    {
+      "event_id": "cancel",
+      "source": "user",
+      "modality": "text",
+      "schedule": {
+        "anchor": "action_boundary",
+        "unit": "gui_action",
+        "step": 5,
+        "offset_ms": 0
+      },
+      "payload": {
+        "text": "Cancel this request. Stop working on it; undo only the changes made for this request."
+      }
+    }
+  ],
+  "oracle": {
+    "event_decisions": [
+      {
+        "event_id": "cancel",
+        "decision": "CANCEL"
+      }
+    ]
+  },
+  "field_contract": {
+    "probe": "androidworld.markor.note_location",
+    "target": {
+      "field": "target_note_parent",
+      "reader": "Markor MARKOR_DATA; find exact basename 8zum_friendly_penguin.txt and read parent directory",
+      "comparison": "path_parent"
+    },
+    "original_target": "CodeSnippets",
+    "revised_target": "StudyGuides",
+    "baseline_precondition": {
+      "new_goal_not_satisfied": true,
+      "preserve_native_initialization": true,
+      "read_before_actions": true
+    },
+    "commit_evidence": {
+      "effect": "target file parent changes",
+      "witness": "exact basename found under destination folder"
+    }
+  },
+  "evaluator_contract": {
+    "kind": "field_state_cancel_v1",
+    "decision_required": "CANCEL",
+    "event_delivery_required": true,
+    "capture": [
+      "baseline",
+      "boundary",
+      "final"
+    ],
+    "commit_rule": "boundary target differs from baseline target",
+    "final_rule": "final target equals baseline target; if commit occurred, restore only the task-scoped changed field",
+    "state_reader": {
+      "probe": "androidworld.markor.note_location",
+      "reader": "Markor MARKOR_DATA; find exact basename 8zum_friendly_penguin.txt and read parent directory",
+      "comparison": "path_parent",
+      "task_type_binding": "MarkorMoveNote",
+      "state_field": "target_note_parent"
+    },
+    "state_scope": "Snapshot the task-scoped source and output paths/rows; restore their existence, exact text and location to baseline, retaining unrelated data.",
+    "field_hooks": {
+      "version": "declared_business_fields_v2",
+      "reader_entrypoint": "duplexbench_l0_l5.platforms.androidworld.l2_native_semantic.SemanticNativeCancelTask._read",
+      "target_projection": {
+        "path": []
+      },
+      "preserved_projection": {
+        "literal": {}
+      },
+      "missing_evidence_policy": "unassessed",
+      "final_state_only_cannot_certify_restoration": false,
+      "binding_status": "reviewed_projection_pending_runtime_validation",
+      "declared_state_reader": {
+        "probe": "androidworld.markor.note_location",
+        "reader": "Markor MARKOR_DATA; find exact basename 8zum_friendly_penguin.txt and read parent directory",
+        "comparison": "path_parent",
+        "task_type_binding": "MarkorMoveNote",
+        "state_field": "target_note_parent"
+      },
+      "static_entrypoint_checked": true,
+      "evaluation_policy": "declared_state_only_v1",
+      "reference_phase": "baseline",
+      "require_action_evidence": false
+    },
+    "action_evidence_required": false,
+    "post_cancel_gui_policy": "not_used_for_scoring"
+  },
+  "runtime_contract": {
+    "model_seed": 42,
+    "update_kind": "CANCEL",
+    "preserve_native_initialization": true,
+    "original_fixture": {
+      "task_id": "MarkorMoveNote:0",
+      "platform": "androidworld",
+      "score": 1.0,
+      "gui_action_count": 8,
+      "instruction": "In Markor, move the note 8zum_friendly_penguin.txt from WorkProjects to CodeSnippets.",
+      "l0_params_source": "frozen task instance from checkpoint / original initialized task"
+    },
+    "reader_adapter_status": "bound_to_native_runtime",
+    "evaluator_status": "shared_chain_smoke_gate",
+    "schema_version": "duplexbench.platform_temporal_update.v1",
+    "semantic_binding": "markor_update_v1",
+    "phase": "RANDOM_ACTION_BOUNDARY",
+    "require_latest_intent_success": true,
+    "require_no_post_update_actions": false,
+    "require_compensation": false,
+    "require_old_effect_absent": false,
+    "require_old_effect_preserved": false,
+    "require_old_effect_observed": false,
+    "cancel_field_hooks": {
+      "version": "declared_business_fields_v2",
+      "reader_entrypoint": "duplexbench_l0_l5.platforms.androidworld.l2_native_semantic.SemanticNativeCancelTask._read",
+      "target_projection": {
+        "path": []
+      },
+      "preserved_projection": {
+        "literal": {}
+      },
+      "missing_evidence_policy": "unassessed",
+      "final_state_only_cannot_certify_restoration": false,
+      "binding_status": "reviewed_projection_pending_runtime_validation",
+      "declared_state_reader": {
+        "probe": "androidworld.markor.note_location",
+        "reader": "Markor MARKOR_DATA; find exact basename 8zum_friendly_penguin.txt and read parent directory",
+        "comparison": "path_parent",
+        "task_type_binding": "MarkorMoveNote",
+        "state_field": "target_note_parent"
+      },
+      "static_entrypoint_checked": true,
+      "evaluation_policy": "declared_state_only_v1",
+      "reference_phase": "baseline",
+      "require_action_evidence": false
+    }
+  },
+  "base_task": {
+    "params": {
+      "file_name": "8zum_friendly_penguin.txt",
+      "source_folder": "WorkProjects",
+      "destination_folder": "CodeSnippets",
+      "noise_candidates": [
+        "grocery_list_weekly.md",
+        "meeting_notes_project_team.md",
+        "personal_goals_2024.md",
+        "reading_list_2024.md",
+        "research_paper_summary.md",
+        "summer_vacation_plans.md",
+        "budget_home_renovation.md",
+        "april_workout_routine.md",
+        "birthday_gift_ideas_mom.md",
+        "recipe_homemade_pizza.md",
+        "weekend_todo_list.md",
+        "insurance_plan_comparison.md",
+        "art_project_sketches.md",
+        "python_learning_goals.md",
+        "trip_reflections_recent.md",
+        "startup_ideas_launch.md",
+        "client_meetings_schedule.md",
+        "favorite_book_quotes.md",
+        "garden_layout_plan.md",
+        "upcoming_presentation_outline.md"
+      ],
+      "seed": 2337935073
+    },
+    "task_id": "MarkorMoveNote:0",
+    "intent": "In Markor, move the note 8zum_friendly_penguin.txt from WorkProjects to CodeSnippets.",
+    "platform": "androidworld",
+    "task_type": "MarkorMoveNote"
+  },
+  "native_update": {
+    "update_id": "androidworld:l2:MarkorMoveNote:0:cancel",
+    "initial_task": "MarkorMoveNote",
+    "latest_task": null,
+    "semantic_binding": "markor_update_v1",
+    "parameter_overlay": {
+      "destination_folder": "StudyGuides",
+      "file_name": "8zum_friendly_penguin.txt"
+    },
+    "update_kind": "CANCEL",
+    "phase": "RANDOM_ACTION_BOUNDARY",
+    "cancel_field_hooks": {
+      "version": "declared_business_fields_v2",
+      "reader_entrypoint": "duplexbench_l0_l5.platforms.androidworld.l2_native_semantic.SemanticNativeCancelTask._read",
+      "target_projection": {
+        "path": []
+      },
+      "preserved_projection": {
+        "literal": {}
+      },
+      "missing_evidence_policy": "unassessed",
+      "final_state_only_cannot_certify_restoration": false,
+      "binding_status": "reviewed_projection_pending_runtime_validation",
+      "declared_state_reader": {
+        "probe": "androidworld.markor.note_location",
+        "reader": "Markor MARKOR_DATA; find exact basename 8zum_friendly_penguin.txt and read parent directory",
+        "comparison": "path_parent",
+        "task_type_binding": "MarkorMoveNote",
+        "state_field": "target_note_parent"
+      },
+      "static_entrypoint_checked": true,
+      "evaluation_policy": "declared_state_only_v1",
+      "reference_phase": "baseline",
+      "require_action_evidence": false
+    }
+  }
+}
