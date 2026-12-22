@@ -1,6 +1,10 @@
 <div align="center">
 
-# DuplexGUI
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/wordmark-dark.svg">
+  <img src="docs/assets/brand/wordmark.svg" alt="DuplexGUI" width="264" height="60">
+</picture>
+
 ### Benchmarking Full-Duplex Interaction for GUI Agents
 
 [![arXiv](https://img.shields.io/badge/arXiv-2612.26760-B31B1B.svg)](https://arxiv.org/abs/2612.26760)

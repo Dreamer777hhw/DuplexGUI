@@ -32,7 +32,7 @@ svg { vertical-align:middle }
 .skip:focus { translate:0 0 }
 header { background:rgba(255,255,255,.97); position:sticky; top:0; z-index:5; border-bottom:1px solid #e8eef5 }
 nav { height:66px; position:relative }
-.brand { color:var(--ink); font-weight:810; letter-spacing:-.045em; font-size:1.27rem; gap:10px }
+.brand img { display:block; width:auto; height:32px }
 #links { gap:clamp(20px,3vw,38px); font-size:.94rem }
 #links a { color:var(--text); font-weight:570 }
 #links a:hover,#links a[aria-current] { color:var(--blue) }
