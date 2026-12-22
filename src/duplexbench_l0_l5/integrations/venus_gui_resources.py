@@ -45,7 +45,7 @@ def create_app():
     output = Path(os.environ['VENUS_GUI_OUTPUT'])
     settings = Path(os.environ['HARNESS_CONFIG'])
     tokenizer_path = os.environ.get('VENUS_TOKENIZER_PATH',
-        '/data/models/Realtime-Venus/Realtime-Venus-Omni')
+        str(Path(__file__).resolve().parents[3] / 'models/Realtime-Venus-Omni'))
     model_url = os.environ.get('VENUS_MODEL_URL', 'http://127.0.0.1:8031')
     frontend_config = os.environ.get('VENUS_FRONTEND_CONFIG',
         str(Path(__file__).resolve().parents[3] / 'configs/realtime_venus/gui_frontend.json'))

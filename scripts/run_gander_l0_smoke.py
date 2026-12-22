@@ -7,7 +7,6 @@ import argparse,asyncio,base64,hashlib,io,json,os,sys,time,types,uuid
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2];B=Path(__file__).resolve().parents[1]
 os.environ.setdefault('DUPLEXBENCH_EVAL_PYTHON','python3')
-os.environ.setdefault('PLAYWRIGHT_BROWSERS_PATH','./local/playwright_browsers')
 REPO=ROOT/'third_party/vllm-omni-gander'
 # The public HTTP/WS client is independent of the GPU-engine initializer.
 package=types.ModuleType('vllm_omni');package.__path__=[str(REPO/'vllm_omni')]
@@ -128,9 +127,10 @@ async def _run(args):
     decode_mode=os.environ.get('DUPLEXBENCH_DECODE_MODE','greedy')
     if decode_mode not in {'greedy','sampling'}:raise ValueError('Invalid DUPLEXBENCH_DECODE_MODE')
     session_config=create_duplex_session_config(instructions=instructions,
-        ref_audio=reference_audio_data_url('./local/runtime/gander_vllm/model/assets/ref_audio.wav'),temperature=0.0 if decode_mode=='greedy' else 0.7,
+        ref_audio=reference_audio_data_url(os.environ.get('GANDER_REF_AUDIO', str(B/'local/runtime/gander_vllm/model/assets/ref_audio.wav'))),temperature=0.0 if decode_mode=='greedy' else 0.7,
         extra_body=extra)
-    save(out/'session_config.json',session_config.to_session_payload(model='./local/runtime/gander_vllm/model'))
+    model_name = os.environ.get('GANDER_MODEL', './local/runtime/gander_vllm/model')
+    save(out/'session_config.json',session_config.to_session_payload(model=model_name))
     events=[];frames=[];tool_calls=[];tool_results=[];feedback_accepted=[];jobs={};cancelled=set();playback_positions={}
     playback_queue=asyncio.Queue();failure=None;stop='wall_clock_limit';started=time.monotonic();last_result_at=None
     terminal_event=asyncio.Event();tasks=[];client=None;ingress_recording=None
@@ -342,7 +342,7 @@ async def _run(args):
         if os.environ.get('DUPLEXBENCH_WS_CLOSE_DIAGNOSTICS')=='1':
             from duplexbench_l0_l5.integrations.observed_duplex_transport import connector
             transport_options['connect']=connector(out)
-        async with DuplexClient(args.model_url,model='./local/runtime/gander_vllm/model',config=session_config,
+        async with DuplexClient(args.model_url,model=model_name,config=session_config,
                                 reconnect=None,heartbeat_interval_s=None,handshake_timeout_s=120,**transport_options) as opened:
             client=opened;front_started=time.monotonic()
             if os.environ.get('DUPLEXBENCH_RECORD_NATIVE_INGRESS') == '1':

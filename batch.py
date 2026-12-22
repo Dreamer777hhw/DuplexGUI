@@ -54,6 +54,8 @@ def assigned(identifier, count, index):
 
 def plan(args):
     for row, cfg in entries(args.data, args.split):
+        if getattr(args, "id", None) and args.id != row["id"]:
+            continue
         if args.platform and row["platform"] != args.platform:
             continue
         if not assigned(row["id"], args.shards, args.shard_index):
@@ -177,6 +179,7 @@ def main():
     p = ArgumentParser(description=__doc__)
     p.add_argument("--data", type=Path, required=True)
     p.add_argument("--split", choices=MODES, required=True)
+    p.add_argument("--id", help="Select a single episode from this split")
     p.add_argument("--platform", choices=["webarena", "androidworld", "osworld"])
     p.add_argument("--model", choices=sorted(set(PROFILES) - {"joyai"}), required=True)
     p.add_argument("--callback", help="Local module:function for L3 or L4")
@@ -200,6 +203,8 @@ def main():
     args.data = args.data.resolve()
     os.umask(0o077)
     items = list(plan(args))
+    if args.id and not items:
+        p.error("The requested ID does not match this split, platform and shard")
     todo = [(r, c) for r, c in items if r["status"] == "scheduled"]
     if args.run and todo and args.model in ("moss", "minicpm_o_4_5") and todo[0][0]["level"] == "L1":
         if not (args.observer_python and args.observer_python.is_file() and args.checkpoint and args.checkpoint.is_dir()):
@@ -224,7 +229,8 @@ def main():
         args.output = args.output.resolve()
         sub = args.output / args.model / args.split
         sub.mkdir(parents=True, exist_ok=True)
-        dest = sub / f"{args.platform or 'all'}-{args.shard_index}-of-{args.shards}.json"
+        suffix = "-" + digest(args.id) if args.id else ""
+        dest = sub / f"{args.platform or 'all'}-{args.shard_index}-of-{args.shards}{suffix}.json"
         atomic_json(dest, [row for row, _ in items])
     if not args.run:
         return

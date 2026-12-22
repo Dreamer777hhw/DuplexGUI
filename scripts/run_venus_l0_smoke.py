@@ -363,7 +363,8 @@ async def _run(args):
         if os.environ.get('DUPLEXBENCH_L5_GUI_BACKEND','qwen')=='ui_venus_2':
             from duplexbench_l0_l5.integrations.venus_tokenizer import load_native_tokenizer
             tokenizer_loader=load_native_tokenizer
-        tokenizer = await asyncio.to_thread(tokenizer_loader, '/data/models/Realtime-Venus/Realtime-Venus-Omni')
+        tokenizer_path = os.environ.get('VENUS_TOKENIZER_PATH', str(BENCH/'models/Realtime-Venus-Omni'))
+        tokenizer = await asyncio.to_thread(tokenizer_loader, tokenizer_path)
         print(args.episode, 'resetting isolated GUI', flush=True)
         await provider.initialize()
         host = await VenusOmniServingHost.open(agent=owner, serving=serving, playback=Playback(), session_id='venus-l0-' + uuid.uuid4().hex, model='Realtime-Venus-Omni', tokenizer=tokenizer, mute_delegate_audio=True)

@@ -12,3 +12,5 @@ configs/config.json
 *.log
 
 .venv-eval/
+/local/
+/models/

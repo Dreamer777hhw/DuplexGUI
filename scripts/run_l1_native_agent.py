@@ -30,7 +30,8 @@ BENCH = Path(__file__).resolve().parents[1]
 class ObserverProcess:
     def __init__(self, args, output):
         self.log = (output / 'observer_worker.log').open('w')
-        checkpoint = args.checkpoint or ('/data/models/MOSS-VL-Realtime' if args.model == 'moss' else '/data/models/MiniCPM-o-4_5')
+        default_model = 'MOSS-VL-Realtime' if args.model == 'moss' else 'MiniCPM-o-4_5'
+        checkpoint = args.checkpoint or str(BENCH / 'models' / default_model)
         python = args.observer_python or sys.executable
         command = [python, '-u', str(BENCH / 'scripts/l1_observer_worker.py'),
                    '--model', args.model, '--checkpoint', checkpoint]

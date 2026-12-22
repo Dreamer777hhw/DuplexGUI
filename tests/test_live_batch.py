@@ -71,6 +71,26 @@ def test_inventory_never_runs_missing_fixture_or_unsupported_model(monkeypatch):
     assert [r["status"] for r, _ in batch.plan(args)] == ["missing_fixture", "not_applicable"]
 
 
+def test_one_episode_preserves_the_full_plan(tmp_path, monkeypatch):
+    def catalog(*_):
+        for key in ("example-a", "example-b"):
+            yield dict(id=key, platform="webarena", level="L4", execution="archive_required"), {}
+
+    monkeypatch.setattr(batch, "entries", catalog)
+    base_args = ["batch.py", "--data", str(tmp_path), "--split", "clarification",
+                 "--platform", "webarena", "--model", "owl", "--output", str(tmp_path)]
+    monkeypatch.setattr(sys, "argv", base_args)
+    batch.main()
+    monkeypatch.setattr(sys, "argv", base_args + ["--id", "example-b"])
+    batch.main()
+    paths = list((tmp_path / "owl/clarification").glob("*.json"))
+    assert sorted([[r["id"] for r in json.loads(p.read_text())] for p in paths]) == [
+        ["example-a", "example-b"], ["example-b"]]
+    monkeypatch.setattr(sys, "argv", base_args + ["--id", "unknown"])
+    with pytest.raises(SystemExit):
+        batch.main()
+
+
 @pytest.mark.parametrize("passed, expected", [(False, "fail"), (True, "pass"), (None, "unassessed")])
 def test_resume_keeps_all_observed_outcomes(tmp_path, monkeypatch, passed, expected):
     args = Namespace(output=tmp_path, model="owl", split="interaction", worker_slot=2)

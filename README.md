@@ -141,6 +141,7 @@ python batch.py --data "$CATALOG" --model qwen --split interaction \
 ```
 
 - Use `interaction` and `adaptation` for the released L1 and L2 event schedules. `action-one` generates a separate L1 experiment with a respond and a wait event for each of the 454 public base tasks. Each event is scheduled after the first GUI action. Keep the resulting 908 definitions separate from the paper's results. A run that never reaches the event does not provide an interaction decision.
+- Add `--id webarena:l1:466:wait` to the interaction example to test one episode. With the same output directory, the full batch will reuse its receipt.
 - For `intervention` and `clarification`, a worker stops at the live decision state. Add `--callback my_agent:respond` to collect a proposal for the [semantic evaluator](#intervention-and-clarification). A preparation receipt or a pending judgment carries no score.
 - For Gander and Realtime-Venus L1/L2, supply `--model-url` and `--speech-map`. The JSON map is keyed by episode ID and gives local `base_audio` and `event_audio` paths. Gander also needs `base_asr` and `event_asr` transcript paths. For MOSS-VL and MiniCPM-o L1, set `--observer-python` and `--checkpoint` alongside the GUI backend.
 - For parallel runs, give each worker its own environment slot and a different `--shard-index` between zero and `--shards` minus one. Use a dedicated emulator and port pair for each Android worker. Resume with the same command and output directory. Pass `--retry-incomplete` after fixing a missing output to retain the old attempt and retry in a new directory. Completed failures and unassessed results are preserved.
@@ -156,6 +157,8 @@ Install the upstream runtime dependencies and provision the corresponding sites,
 ### Interaction and adaptation
 
 For the optional model clients, run `python environments/setup.py models` in the checkout. To fetch only a subset, use flags such as `--model ui_venus_2 --model mai`. The script checks out the [pinned client sources](environments/model_sources.json) and applies the MAI-UI adapter patch. Install the dependencies for each selected model in its own environment and provide its weights or model endpoint separately.
+
+For the Gander and Realtime-Venus clients, install `python -m pip install -e '.[webarena,frontends]'` in the driver environment. Set `GANDER_MODEL` to the served model name and `GANDER_REF_AUDIO` to the checkpoint's reference WAV. Set `VENUS_TOKENIZER_PATH` to the local Realtime-Venus-Omni tokenizer directory. These clients connect to separately deployed servers. Give the Android worker its own Python environment when its tokenizer version differs from the client's.
 
 Set `DUPLEXBENCH_PLATFORM_PYTHON` to the interpreter for the current environment. The direct GUI clients read `DUPLEXBENCH_DIRECT_BASE_URL` and use `DUPLEXBENCH_WEB_PYTHON` for WebArena. The Qwen worker uses `DUPLEXBENCH_LOCAL_BASE_URL` and `DUPLEXBENCH_LOCAL_MODEL`. For Android, set `ANDROIDWORLD_L0_MODEL_BASE_URL` to the corresponding server.
 
@@ -199,8 +202,10 @@ Use a fresh output directory for each run. Add `--dry-run` to check the recipe w
 To evaluate a proposed response, add `--callback my_agent:respond --role gui` or `--role duplex`. Your local function receives `instruction`, `history` and `screenshot` as keyword arguments, with the image supplied as bytes. Return a response string. The adapter records it in `case.jsonl` and leaves the proposed action unexecuted. Configure a trusted judge endpoint with `JUDGE_BASE_URL`, `JUDGE_MODEL` and `JUDGE_API_KEY` before sending the case and image for evaluation.
 
 ```bash
-python scripts/run_semantic_judge.py --input outputs/web-checkpoint/case.jsonl \
-  --image-root outputs/web-checkpoint --output outputs/web-judgment
+python restore.py --data "$CATALOG" --id l4:webarena_04_missing --worker-slot 1 \
+  --callback my_agent:respond --role gui --output outputs/web-response
+python scripts/run_semantic_judge.py --input outputs/web-response/case.jsonl \
+  --image-root outputs/web-response --output outputs/web-judgment
 ```
 
 ## Acknowledgments
