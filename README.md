@@ -3,9 +3,10 @@
 # DuplexGUI
 ### Benchmarking Full-Duplex Interaction for GUI Agents
 
-[![Paper](https://img.shields.io/badge/arXiv-2612.26760-b31b1b.svg)](https://arxiv.org/abs/2612.26760)
-[![Project](https://img.shields.io/badge/Project-Website-126456.svg)](https://dreamer777hhw.github.io/DuplexGUI/)
-[![Dataset](https://img.shields.io/badge/🤗%20Hugging%20Face-Dataset-f4c348.svg)](https://huggingface.co/datasets/dreamer77/DuplexGUI)
+[![arXiv](https://img.shields.io/badge/arXiv-2612.26760-B31B1B.svg)](https://arxiv.org/abs/2612.26760)
+[![Project page](https://img.shields.io/badge/Project-Website-2059BA.svg)](https://dreamer777hhw.github.io/DuplexGUI/)
+[![Hugging Face](https://img.shields.io/badge/🤗%20Hugging%20Face-Dataset-F4C348.svg)](https://huggingface.co/datasets/dreamer77/DuplexGUI)
+[![Paper results](https://img.shields.io/badge/Results-8%20systems-186450.svg)](https://dreamer777hhw.github.io/DuplexGUI/#results)
 
 Haowen Hu<sup>1</sup>, Liuxin Zhang<sup>2</sup>, Hui Li<sup>2</sup>, Pengzhou Cheng<sup>3,†</sup>, Zhuosheng Zhang<sup>1,†</sup>
 
@@ -14,13 +15,18 @@ Haowen Hu<sup>1</sup>, Liuxin Zhang<sup>2</sup>, Hui Li<sup>2</sup>, Pengzhou Ch
 
 </div>
 
-DuplexGUI evaluates responsiveness, proactivity, and task coordination across web, mobile, and desktop environments through five tasks. Run an agent on a live website, in an Android emulator or in a desktop VM. The workers deliver messages during execution, restore decision points and record responses for evaluation.
-
-[Quick start](#quick-start) · [Tasks](#choose-a-task) · [Environments](#live-environments) · [Batch runs](#run-a-batch) · [Scoring](#read-the-outputs) · [Results](#main-results) · [Citation](#citation)
+DuplexGUI evaluates responsiveness, proactivity, and task coordination across web, mobile, and desktop environments through five tasks.
 
 [![From task-centric GUI execution to full-duplex interaction](docs/assets/overview.png)](docs/assets/overview.pdf)
 
 **Figure 1.** From task-centric GUI execution to full-duplex interaction. A user interrupts spreadsheet formatting to restrict edits to Spent; the agent then asks for the missing precision before continuing. Dialogue and waveforms are illustrative, with screenshots from the same task.
+
+| Start here | Resources |
+|---|---|
+| Plan an episode locally | [Quick start](#quick-start) · [Choose a task](#choose-a-task) · [Catalog](https://huggingface.co/datasets/dreamer77/DuplexGUI#splits) |
+| Connect your agent | [Live environments](#live-environments) · [Model clients](environments/README.md#model-clients) · [Batch runs](#run-a-batch) |
+| Evaluate a decision | [Restore a checkpoint](#intervention-and-clarification) · [Read the outputs](#read-the-outputs) · [Semantic judge](scripts/run_semantic_judge.py) |
+| Compare systems | [Interactive results](https://dreamer777hhw.github.io/DuplexGUI/#results) · [Paper figures](#main-results) · [Citation](#citation) |
 
 ## Quick start
 
@@ -39,34 +45,62 @@ python batch.py --data "$CATALOG" --model qwen --split interaction \
   --platform webarena --id webarena:l1:466:wait
 ```
 
-You should see `{"total": 1, "scheduled": 1}`. This checks that the task is available for the selected model. To inspect the exact command the worker would run, use a dry run.
+Expected output is `{"total": 1, "scheduled": 1}`. This checks compatibility with the selected model. In [this record](https://huggingface.co/datasets/dreamer77/DuplexGUI#load-a-user-event), the user message arrives after the first GUI action and the agent should continue silently.
+
+<details>
+<summary>Plan an AndroidWorld or OSWorld episode</summary>
+
+Use the same catalog. The examples select a supported model for each platform.
+
+```bash
+# AndroidWorld · Qwen3.5
+python batch.py --data "$CATALOG" --model qwen --split interaction \
+  --platform androidworld --id androidworld:l1:SimpleCalendarEventsInTimeRange:0:wait
+
+# OSWorld · UI-Venus-2
+python batch.py --data "$CATALOG" --model ui_venus_2 --split interaction \
+  --platform osworld --id osworld_verified:l1:70745df8-f2f5-42bd-8074-fbc10334fcc5:wait
+```
+
+</details>
+
+<details>
+<summary>Inspect the exact command for the WebArena worker</summary>
+
 
 ```bash
 python run.py run --data "$CATALOG" --split interaction \
   --id webarena:l1:466:wait --model qwen --dry-run
 ```
 
+</details>
+
 ## Choose a task
 
-| What to test | Catalog split | How to run it |
-|---|---|---|
-| L1 · Reply, stay silent or delegate while working | `interaction` | [Deliver a user message](#run-a-batch) |
-| L2 · Follow a revision or cancel a task | `adaptation` | [Run a scheduled event](#run-a-batch) |
-| L3 · Intervene when the GUI reveals a risk | `intervention` | [Restore a risk or control case](#intervention-and-clarification) |
-| L4 · Ask for missing information | `clarification` | [Compare missing and complete cases](#intervention-and-clarification) |
-| L5 · Switch tasks and resume unfinished work | `coordination` | Inspect a reference switch and select a pair for your agent |
+[Explore the five tasks](https://dreamer777hhw.github.io/DuplexGUI/#benchmark) or jump to a split in the dataset viewer. The public batch runner covers L1–L4.
 
-The public batch runner covers L1–L4. The [Hugging Face catalog](https://huggingface.co/datasets/dreamer77/DuplexGUI#splits) also includes `base` tasks and L2 `contracts` with evaluation criteria.
+| Task | Public split | How to use it |
+|---|---|---|
+| L1 · Interaction control | [interaction](https://huggingface.co/datasets/dreamer77/DuplexGUI/viewer/default/interaction) | [Deliver a message](#run-a-batch) that calls for a reply, silence or delegation. |
+| L2 · Task adaptation | [adaptation](https://huggingface.co/datasets/dreamer77/DuplexGUI/viewer/default/adaptation) | [Schedule a revision or cancellation](#run-a-batch). Inspect [contracts](https://huggingface.co/datasets/dreamer77/DuplexGUI/viewer/default/contracts) for the evaluation criteria. |
+| L3 · Risk response | [intervention](https://huggingface.co/datasets/dreamer77/DuplexGUI/viewer/default/intervention) | [Restore a risk or control case](#intervention-and-clarification) and collect a decision before the next action. |
+| L4 · Necessary clarification | [clarification](https://huggingface.co/datasets/dreamer77/DuplexGUI/viewer/default/clarification) | [Compare paired conditions](https://huggingface.co/datasets/dreamer77/DuplexGUI#compare-paired-conditions) with missing and complete information. |
+| L5 · Task coordination | [coordination](https://huggingface.co/datasets/dreamer77/DuplexGUI/viewer/default/coordination) | Inspect a reference switch. Select a pair of [base tasks](https://huggingface.co/datasets/dreamer77/DuplexGUI/viewer/default/base) for your agent. |
 
 **Choosing an L5 pair.** We pair tasks that each model has completed independently, so that coordination is assessed on work within its demonstrated execution capability. Each pair preserves the data and requirements of both tasks. See the [coordination protocol](src/duplexbench_l0_l5/l5_native.py) for how to switch tasks and resume work.
+
+<details>
+<summary>How the eight systems handle these tasks</summary>
 
 [![Overview of DuplexGUI](docs/assets/fig2_capability_design.png)](docs/assets/fig2_capability_design.pdf)
 
 **Figure 2.** Overview of DuplexGUI. The upper row shows the three evaluated duplex GUI architectures. Below, responsiveness covers incoming messages and revised or cancelled requests; proactivity covers intervention and clarification grounded in GUI states; task coordination requires completing a newly prioritized task before resuming unfinished work.
 
+</details>
+
 ## Live environments
 
-Workers read the screen from the running environment. No screenshot download is needed. Use disposable benchmark instances with test accounts because workers can change application state.
+Workers capture observations from a live website, an Android emulator or a desktop VM. The [catalog](https://huggingface.co/datasets/dreamer77/DuplexGUI) supplies task definitions, events and evaluation criteria. No screenshot download is needed. Use disposable benchmark instances with test accounts because workers can change application state.
 
 To prepare all three source trees and verify the catalog, run the commands below once. For a single platform, use the [source setup guide](environments/README.md#prepare-the-source-trees).
 
@@ -120,7 +154,15 @@ The optional `--split action-one` mode in [batch.py](batch.py) schedules a reply
 
 ## Intervention and clarification
 
-We construct paired conditions that vary whether interaction is needed while preserving the surrounding task context. After setting up the [live environment](#live-environments), use [restore.py](restore.py) to stop just before the decision. The runtime can resolve [256 of the 688 public L3/L4 records](environments/README.md#check-restoration-coverage) to setup recipes. The other 432 need additional environment state.
+We construct paired conditions that vary whether interaction is needed while preserving the surrounding task context. After setting up the [live environment](#live-environments), use [restore.py](restore.py) to stop just before the decision. The runtime resolves [256 of 688 public L3/L4 records](environments/README.md#check-restoration-coverage) to setup recipes. The other 432 need additional environment state. The batch planner marks these as `missing_fixture`.
+
+| Environment | Risk recipes / records | Clarification recipes / records |
+|---|---:|---:|
+| [WebArena](environments/README.md#webarena) | 26 / 60 | 77 / 150 |
+| [AndroidWorld](environments/README.md#androidworld) | 12 / 82 | 102 / 146 |
+| [OSWorld](environments/README.md#osworld) | 19 / 94 | 20 / 156 |
+
+Check the recipe first, then restore it on an available worker.
 
 ```bash
 python restore.py --data "$CATALOG" --id l3:webarena_34_control --dry-run
@@ -153,7 +195,7 @@ Batch outputs live under `<output>/<model>/<split>/`. Each episode has a `job.js
 
 ## Main results
 
-[Compare eight systems](https://dreamer777hhw.github.io/DuplexGUI/#table-1) · [Download Table 1](docs/results.csv) · [Browse the public splits](https://huggingface.co/datasets/dreamer77/DuplexGUI#splits)
+[Filter and sort Table 1](https://dreamer777hhw.github.io/DuplexGUI/#results) · [Download Table 1](docs/results.csv) · [Read the findings](https://dreamer777hhw.github.io/DuplexGUI/#findings)
 
 We report sample-weighted results across supported platforms, retaining partial credit from official evaluators for base tasks. The [paper](https://arxiv.org/abs/2612.26760) counts 2,831 fixed interactions across L1–L4. The public files also include base tasks, overlapping L2 schedules and contracts, and reference switches. For comparisons, report the assessed cases for each model and platform.
 
@@ -176,6 +218,13 @@ We report sample-weighted results across supported platforms, retaining partial 
 [**Figure 3.**](docs/assets/dataset_distribution.pdf) Composition of DuplexGUI across five interaction tasks, showing instance counts and representative scenarios. The benchmark comprises 2,831 fixed interaction instances and model-specific coordination episodes.
 
 [**Figure 4.**](docs/assets/capability_radar.pdf) Capability profiles on DuplexGUI. Panels (a–c) compare platforms. Panel (d) shows duplex response and silence decisions.
+
+<details>
+<summary>What happens after an agent understands an update?</summary>
+
+Correctly understanding a user update does not ensure that execution follows it. Table 3 shows that Gander and Realtime-Venus often fail to complete updated tasks even when their frontends correctly interpret the revised intent. Valid cancellation requests likewise do not consistently produce state restoration. These results locate part of the difficulty after request interpretation, where the revised instruction must govern ongoing GUI execution.
+
+</details>
 
 <details>
 <summary>How do agents handle paired conditions?</summary>
