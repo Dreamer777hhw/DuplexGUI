@@ -62,7 +62,7 @@ class OfficialDesktopPolicy:
             client = self.policy.llm_client
         elif model == 'ui_venus_2':
             from openai import OpenAI
-            import smoke_venus2_official_osworld_20261023 as bridge
+            import ui_venus_desktop as bridge
             self.bridge = bridge
             client = OpenAI(base_url=base_url, api_key='EMPTY', timeout=600, max_retries=0)
             original = client.chat.completions.create
@@ -77,7 +77,7 @@ class OfficialDesktopPolicy:
             self.policy = bridge.official.VenusComputerAgent(client, name, temperature=0.0 if os.environ.get('DUPLEXBENCH_DECODE_MODE')=='greedy' else 1.0,
                 max_tokens=8192, enable_thinking=True)
         else:
-            from mai_desktop_adapter_20261024 import Policy
+            from mai_desktop import Policy
             self.policy = Policy(base_url, name, self.output)
             client = self.policy.agent.llm
         transport_class = NativeRequestEvents

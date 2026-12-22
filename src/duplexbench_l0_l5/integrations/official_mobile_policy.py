@@ -44,7 +44,7 @@ class OfficialMobilePolicy:
         else:
             # The repaired bridge retains official prompts/parsers and forwards
             # explicit terminal text through AndroidWorld's answer channel.
-            import run_venus_repaired_android_20261024 as repaired
+            import mobile_policies as repaired
             args = SimpleNamespace(model=name, policy='venus' if model == 'ui_venus_2' else 'mai',
                                    base_url=base_url, output=self.output, console_port=console_port)
             self.policy = repaired.RepairedBridge(env, args)

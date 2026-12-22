@@ -347,7 +347,7 @@ class NativePlatform:
         return {'kind':'native_request','request':request,
             'raw_tokenizer_path':os.environ.get('DUPLEXBENCH_OPENAI_RAW_TOKENIZER') if self.platform=='osworld' else None,
             'base_url':os.environ.get('ANDROIDWORLD_L0_MODEL_BASE_URL','http://127.0.0.1:8124/v1')
-                if self.platform=='androidworld' else 'http://127.0.0.1:8125/v1'}
+                if self.platform=='androidworld' else os.environ.get('DUPLEXBENCH_LOCAL_BASE_URL', 'http://127.0.0.1:8125/v1')}
 
     def act(self, events=()):
         from duplexbench_l0_l5.integrations.official_mobile_policy import OfficialMobilePolicy

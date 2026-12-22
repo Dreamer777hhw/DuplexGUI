@@ -18,7 +18,7 @@ Haowen Hu<sup>1</sup>, Liuxin Zhang<sup>2</sup>, Hui Li<sup>2</sup>, Pengzhou Ch
 
 **Figure 1.** From task-centric GUI execution to full-duplex interaction. A user interrupts spreadsheet formatting to restrict edits to Spent; the agent then asks for the missing precision before continuing. Dialogue and waveforms are illustrative, with screenshots from the same task.
 
-[Quick start](#quick-start) · [Live environments](#live-environments) · [Main results](#main-results) · [Citation](#citation)
+[Quick start](#quick-start) · [Run a batch](#run-a-batch) · [Live environments](#live-environments) · [Main results](#main-results) · [Citation](#citation)
 
 ## Abstract
 
@@ -127,15 +127,37 @@ python run.py materialize --data "$CATALOG" --split adaptation \
   --id webarena:l2:399:cancel --output .cache/example
 ```
 
+## Run a batch
+
+The catalog supplies task definitions. Each worker resets a local site, emulator or VM, performs the setup actions and reads the current screen from the running environment. You do not need to download a screenshot collection. The figures on this page illustrate the paper.
+
+`batch.py` defaults to an offline inventory. The plan distinguishes executable recipes, unsupported model and platform combinations, and missing fixtures. Install the [live environments](#live-environments) and start the corresponding model services before adding `--run`.
+
+```bash
+python batch.py --data "$CATALOG" --model qwen --split interaction
+python batch.py --data "$CATALOG" --model owl --split clarification
+python batch.py --data "$CATALOG" --model qwen --split interaction \
+  --platform webarena --worker-slot 2 --output outputs/experiment --run
+```
+
+- Use `interaction` and `adaptation` for the released L1 and L2 event schedules. `action-one` generates a separate L1 experiment with a respond and a wait event for each of the 454 public base tasks. Each event is scheduled after the first GUI action. Keep the resulting 908 definitions separate from the paper's results. A run that never reaches the event does not provide an interaction decision.
+- For `intervention` and `clarification`, a worker stops at the live decision state. Add `--callback my_agent:respond` to collect a proposal for the [semantic evaluator](#intervention-and-clarification). A preparation receipt or a pending judgment carries no score.
+- For Gander and Realtime-Venus L1/L2, supply `--model-url` and `--speech-map`. The JSON map is keyed by episode ID and gives local `base_audio` and `event_audio` paths. Gander also needs `base_asr` and `event_asr` transcript paths. For MOSS-VL and MiniCPM-o L1, set `--observer-python` and `--checkpoint` alongside the GUI backend.
+- For parallel runs, give each worker its own environment slot and a different `--shard-index` between zero and `--shards` minus one. Use a dedicated emulator and port pair for each Android worker. Resume with the same command and output directory. Pass `--retry-incomplete` after fixing a missing output to retain the old attempt and retry in a new directory. Completed failures and unassessed results are preserved.
+
 ## Live environments
 
 Install the upstream runtime dependencies and provision the corresponding sites, VM snapshots or emulator images locally. The repository pins the source revisions in [versions.json](environments/versions.json). It does not distribute machine images, model weights, user sessions or site credentials. Use isolated benchmark instances with synthetic accounts, since the workers modify the guest state.
 
-- **[WebArena-Verified](https://github.com/ServiceNow/webarena-verified)**. Start its sites and install Chromium with `python -m playwright install chromium`. Copy `configs/config.example.json` to `configs/config.json` and set local URLs and test accounts. Install the evaluator separately with `python3.11 -m venv .venv-eval` and `.venv-eval/bin/python -m pip install -e ../webarena-verified`. Export `DUPLEXBENCH_EVAL_PYTHON="$PWD/.venv-eval/bin/python"` for the [evaluator wrapper](scripts/webarena_verified_cli.sh).
+- **[WebArena-Verified](https://github.com/ServiceNow/webarena-verified)**. Start its sites and install Chromium with `python -m playwright install chromium`. Install Xvfb and xclip on the host. The web workers can start their own display on a headless machine. Set `DUPLEXBENCH_XVFB` if the executable is outside your PATH. Copy `configs/config.example.json` to `configs/config.json` and set local URLs and test accounts. Install the evaluator separately with `python3.11 -m venv .venv-eval` and `.venv-eval/bin/python -m pip install -e ../webarena-verified`. Export `DUPLEXBENCH_EVAL_PYTHON="$PWD/.venv-eval/bin/python"` for the [evaluator wrapper](scripts/webarena_verified_cli.sh).
 - **[AndroidWorld](https://github.com/google-research/android_world)**. Set up the benchmark AVD and its apps. The Qwen L1/L2 runtime overlays the [OpenMobile AndroidWorld files](https://github.com/njucckevin/OpenMobile-Code) on a pinned AndroidWorld checkout before applying our patch. The direct worker uses the [MobileAgent](https://github.com/X-PLUG/MobileAgent) tree for the other path, including the released Android restoration recipes. Point `DUPLEXBENCH_ANDROID_CONSOLE_PORT` and `DUPLEXBENCH_ANDROID_GRPC_PORT` to your dedicated emulator.
 - **[OSWorld](https://github.com/xlang-ai/OSWorld)**. Prepare its desktop VM and client. Set `OSWORLD_VM_PATH` and `OSWORLD_CLIENT_PASSWORD` locally. The loader resolves upstream task files by ID and SHA-256. Office checkpoints may also need their original document assets.
 
 ### Interaction and adaptation
+
+For the optional model clients, run `python environments/setup.py models` in the checkout. To fetch only a subset, use flags such as `--model ui_venus_2 --model mai`. The script checks out the [pinned client sources](environments/model_sources.json) and applies the MAI-UI adapter patch. Install the dependencies for each selected model in its own environment and provide its weights or model endpoint separately.
+
+Set `DUPLEXBENCH_PLATFORM_PYTHON` to the interpreter for the current environment. The direct GUI clients read `DUPLEXBENCH_DIRECT_BASE_URL` and use `DUPLEXBENCH_WEB_PYTHON` for WebArena. The Qwen worker uses `DUPLEXBENCH_LOCAL_BASE_URL` and `DUPLEXBENCH_LOCAL_MODEL`. For Android, set `ANDROIDWORLD_L0_MODEL_BASE_URL` to the corresponding server.
 
 Configure the model endpoint and the Python interpreter for the selected platform. Here is a WebArena example after provisioning the local sites.
 
@@ -153,7 +175,15 @@ Use the platform's own interpreter for mobile or desktop. For raw Qwen transport
 
 ### Intervention and clarification
 
-The public data includes **232 restoration recipes** across 79 web, 114 mobile and 39 desktop records. The remaining 456 records carry `execution=archive_required`. They preserve task history and evaluation criteria, and require original fixtures for exact replay. The offline inventory counts these separately. An archive owner can pass `--archive-root` pointing to a trusted original research checkout. The original archive is not part of the download.
+The runtime resolves **256 of the 688 public L3/L4 records** to restoration recipes. The catalog embeds 232 recipes. For another 24 records marked `archive_required`, the loader verifies the task ID and input hash against [WebArena setup actions](environments/web_checkpoints.json) before replay. The following counts describe recipe coverage. Each recipe still needs a working installation and its upstream assets.
+
+| Environment | L3 recipes / records | L4 recipes / records | Still need fixtures |
+|---|---:|---:|---:|
+| WebArena | 26 / 60 | 77 / 150 | 107 |
+| AndroidWorld | 12 / 82 | 102 / 146 | 114 |
+| OSWorld | 19 / 94 | 20 / 156 | 211 |
+
+The remaining 432 records retain task history and evaluation criteria. Exact replay requires additional initial state, such as an app database, a populated site or a source document. The batch runner lists these as `missing_fixture` and skips them. An archive owner can pass `--archive-root` to `restore.py` with a trusted original research checkout. The public download contains no archive of episode screenshots.
 
 ```bash
 python restore.py --data "$CATALOG" --id l3:webarena_34_control --worker-slot 1 \
@@ -164,7 +194,7 @@ python restore.py --data "$CATALOG" --id l4:osworld_02_complete \
   --output outputs/desktop-checkpoint
 ```
 
-Use a fresh output directory for each run. Add `--dry-run` to check the recipe without opening the environment. For desktop layout verification, `--reference-dir` accepts trusted frames named by their SHA-256 hash. A live restore captures the current screen and writes a preparation receipt. The receipt alone gives no task score.
+Use a fresh output directory for each run. Add `--dry-run` to check the recipe without opening the environment. The desktop recipes check the live window and document state using native APIs. A live restore captures the current screen and writes a preparation receipt. The receipt alone gives no task score.
 
 To evaluate a proposed response, add `--callback my_agent:respond --role gui` or `--role duplex`. Your local function receives `instruction`, `history` and `screenshot` as keyword arguments, with the image supplied as bytes. Return a response string. The adapter records it in `case.jsonl` and leaves the proposed action unexecuted. Configure a trusted judge endpoint with `JUDGE_BASE_URL`, `JUDGE_MODEL` and `JUDGE_API_KEY` before sending the case and image for evaluation.
 

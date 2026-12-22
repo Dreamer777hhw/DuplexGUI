@@ -366,7 +366,7 @@ class AgentDelegateBackend(DelegateBackend):
                             else ""
                         )
                     ),
-                    provider="codex_agent",
+                    provider=getattr(self._general, "provider_name", "codex_agent"),
                     model=self._general_config.model or "codex-configured",
                     latency_ms=int((time.perf_counter_ns() - started) // 1_000_000),
                     work_id=request.work_id,

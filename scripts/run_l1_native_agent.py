@@ -31,15 +31,14 @@ class ObserverProcess:
     def __init__(self, args, output):
         self.log = (output / 'observer_worker.log').open('w')
         checkpoint = args.checkpoint or ('/data/models/MOSS-VL-Realtime' if args.model == 'moss' else '/data/models/MiniCPM-o-4_5')
-        python = args.observer_python or (sys.executable
-            if args.model == 'moss' else sys.executable)
+        python = args.observer_python or sys.executable
         command = [python, '-u', str(BENCH / 'scripts/l1_observer_worker.py'),
                    '--model', args.model, '--checkpoint', checkpoint]
         if getattr(args, 'voice', False):
             command.append('--voice')
         env = {**os.environ, 'PYTHONNOUSERSITE': '1'}
-        if getattr(args, 'isolated_observer_imports', False):
-            env['PYTHONPATH'] = str(BENCH / 'src')
+        # The platform process can be on a different Python from the model worker.
+        env['PYTHONPATH'] = str(BENCH / 'src')
         self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=self.log, start_new_session=True, env=env)
         self.sequence = 0

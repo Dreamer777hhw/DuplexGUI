@@ -44,6 +44,8 @@ def command_for(args, episode):
     from duplexbench_l0_l5.integrations.direct_launch import direct_web, web_command
     if direct_web(model, episode):
         command = web_command(command)
+    elif episode['base_task']['platform'] == 'webarena' and not os.environ.get('DISPLAY'):
+        command = [sys.executable, str(BENCH / 'scripts/run_with_xvfb.py'), '--', *command]
     return command, missing
 
 
@@ -122,7 +124,7 @@ def main():
         for key in ('DUPLEXBENCH_LEVEL','DUPLEXBENCH_EPISODE_SPEC','DUPLEXBENCH_TASK_SWITCH',
                     'DUPLEXBENCH_JOYAI_GUI','DUPLEXBENCH_EXTERNAL_MODEL_API'):
             env.pop(key,None)
-        env['PYTHONPATH'] = os.pathsep.join([str(BENCH.parent/'third_party/Realtime-Venus'),str(BENCH/'src'),env.get('PYTHONPATH','')])
+        env['PYTHONPATH'] = os.pathsep.join([str(BENCH/'src/duplexbench_l0_l5/vendor/realtime_venus')+os.pathsep+str(BENCH.parent/'third_party/Realtime-Venus'),str(BENCH/'src'),env.get('PYTHONPATH','')])
         env['NO_PROXY']=env['no_proxy']='localhost,127.0.0.1'
         from duplexbench_l0_l5.integrations.direct_launch import direct_web, web_environment
         if direct_web(args.model, episode):

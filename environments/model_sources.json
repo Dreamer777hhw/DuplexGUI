@@ -1,0 +1,43 @@
+{
+  "ui_venus_2": [
+    {
+      "repository": "https://github.com/inclusionAI/UI-Venus.git",
+      "commit": "1ffbaf653fb3d5d08e9ea14b013865496d68408e",
+      "path": "third_party/UI-Venus-2-official"
+    }
+  ],
+  "mai": [
+    {
+      "repository": "https://github.com/Tongyi-MAI/MAI-UI.git",
+      "commit": "3deabf1d1fcf31964511929938b7c9485589b29c",
+      "path": "third_party/MAI-UI-official",
+      "patch": "MAI-UI.patch"
+    }
+  ],
+  "minicpm_o_4_5": [
+    {
+      "repository": "https://github.com/Omni-Interaction-Gander/Omni-Interaction-Agent.git",
+      "commit": "847ad12f7c6d4d0f1768fcd5b89a9628576d5f24",
+      "path": "third_party/Omni-Interaction-Agent"
+    }
+  ],
+  "venus": [
+    {
+      "repository": "https://github.com/inclusionAI/Realtime-Venus.git",
+      "commit": "e53ae8d5bde92b30364b26f2e4c13c9db7a8ffea",
+      "path": "third_party/Realtime-Venus"
+    }
+  ],
+  "gander": [
+    {
+      "repository": "https://github.com/Omni-Interaction-Gander/Omni-Interaction-Agent.git",
+      "commit": "847ad12f7c6d4d0f1768fcd5b89a9628576d5f24",
+      "path": "third_party/Omni-Interaction-Agent"
+    },
+    {
+      "repository": "https://github.com/Sy0307/vllm-omni.git",
+      "commit": "313b1a18872d743e7aa7687d9348f1ce32fb20c8",
+      "path": "third_party/vllm-omni-gander"
+    }
+  ]
+}

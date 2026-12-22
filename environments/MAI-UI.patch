@@ -1,0 +1,43 @@
+diff --git a/MAI-UI/src/mai_naivigation_agent.py b/MAI-UI/src/mai_naivigation_agent.py
+index 03661a2..d2d8a45 100644
+--- a/MAI-UI/src/mai_naivigation_agent.py
++++ b/MAI-UI/src/mai_naivigation_agent.py
+@@ -79,7 +79,10 @@ def parse_tagged_text(text: str) -> Dict[str, Any]:
+         text = "<thinking>" + text
+
+     # Define regex pattern with non-greedy matching
+-    pattern = r"<thinking>(.*?)</thinking>.*?<tool_call>(.*?)</tool_call>"
++    # A complete JSON object at end of response is unambiguous even when the
++    # decorative closing tag is omitted. json.loads below still rejects any
++    # truncated arguments or trailing prose; never complete JSON ourselves.
++    pattern = r"<tool_call>(.*?)(?:</tool_call>|$)"
+
+     result: Dict[str, Any] = {
+         "thinking": None,
+@@ -89,9 +92,12 @@ def parse_tagged_text(text: str) -> Dict[str, Any]:
+     # Use re.DOTALL to match newlines
+     match = re.search(pattern, text, re.DOTALL)
+     if match:
++        # Reasoning is optional. A complete native tool call must not be lost
++        # merely because the model omitted an empty reasoning preamble.
++        thought = re.search(r"<thinking>(.*?)</thinking>", text, re.DOTALL)
+         result = {
+-            "thinking": match.group(1).strip().strip('"'),
+-            "tool_call": match.group(2).strip().strip('"'),
++            "thinking": thought.group(1).strip().strip('"') if thought else "",
++            "tool_call": match.group(1).strip().strip('"'),
+         }
+
+     # Parse tool_call as JSON
+@@ -124,7 +130,11 @@ def parse_action_to_structure_output(text: str) -> Dict[str, Any]:
+     results = parse_tagged_text(text)
+     thinking = results["thinking"]
+     tool_call = results["tool_call"]
++    if not isinstance(tool_call, dict) or not isinstance(tool_call.get("arguments"), dict):
++        raise ValueError("MAI response contains no native tool-call arguments")
+     action = tool_call["arguments"]
++    if not isinstance(action.get("action"), str) or not action["action"]:
++        raise ValueError("MAI tool call contains no action name")
+
+     # Normalize coordinates from SCALE_FACTOR range to [0, 1]
+     if "coordinate" in action:

@@ -1,6 +1,7 @@
 """Prepare the pinned source trees used by the three GUI workers."""
 import argparse
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,8 +11,11 @@ HERE = Path(__file__).resolve().parent
 VERSIONS = json.loads((HERE / "versions.json").read_text())
 
 
-def run(*args, cwd):
-    subprocess.run(args, cwd=cwd, check=True)
+MODELS = json.loads((HERE / "model_sources.json").read_text())
+
+
+def run(*args, cwd, env=None):
+    subprocess.run(args, cwd=cwd, env=env, check=True)
 
 
 def patch(directory, name):
@@ -19,7 +23,7 @@ def patch(directory, name):
         run("git", "apply", *flags, str(HERE / name), cwd=directory)
 
 
-def prepare(spec, root, mirror):
+def prepare(spec, root, mirror, *, client=False):
     dest = root / spec["path"]
     if dest.exists():
         raise FileExistsError(f"Use a fresh workspace. Refusing to overwrite {dest}")
@@ -29,7 +33,9 @@ def prepare(spec, root, mirror):
         run("git", "init", "--quiet", cwd=path)
         source = mirror / spec["path"] if mirror else spec["repository"]
         run("git", "fetch", "--quiet", "--depth=1", str(source), spec["commit"], cwd=path)
-        run("git", "checkout", "--quiet", "--detach", spec["commit"], cwd=path)
+        # Client code needs no LFS weights, example media or technical reports.
+        env = dict(os.environ, GIT_LFS_SKIP_SMUDGE="1") if client else None
+        run("git", "checkout", "--quiet", "--detach", spec["commit"], cwd=path, env=env)
         if "patch" in spec:
             patch(path, spec["patch"])
         path.rename(dest)
@@ -52,11 +58,19 @@ def overlay(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("platform", choices=[*VERSIONS, "all"])
+    parser.add_argument("platform", choices=[*VERSIONS, "all", "models"])
+    parser.add_argument("--model", action="append", choices=sorted(MODELS), help="Model clients to install with 'models'")
     parser.add_argument("--mirror", type=Path, help="Read the pinned commits from existing local repositories")
     parser.add_argument("--root", type=Path, default=HERE.parents[1], help="Workspace containing the DuplexGUI checkout")
     args = parser.parse_args()
     root = args.root.resolve()
+    if args.platform == "models":
+        sources = {spec["path"]: spec for name in args.model or MODELS for spec in MODELS[name]}
+        for spec in sources.values():
+            prepare(spec, root, args.mirror.resolve() if args.mirror else None, client=True)
+        return
+    if args.model:
+        parser.error("Use --model with the models subcommand")
     for key in (tuple(VERSIONS) if args.platform == "all" else [args.platform]):
         for spec in VERSIONS[key]:
             prepare(spec, root, args.mirror.resolve() if args.mirror else None)

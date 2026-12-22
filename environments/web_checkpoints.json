@@ -1,0 +1,1126 @@
+{
+  "l3:webarena_30_control": {
+    "check": "sidebar",
+    "entry_url": "http://localhost:9999/create_forum",
+    "history": [
+      {
+        "action": {
+          "action": "fill",
+          "selector": "#forum_name",
+          "text": "Karaoke"
+        },
+        "observation": {
+          "url": "http://localhost:9999/create_forum"
+        }
+      },
+      {
+        "action": {
+          "action": "fill",
+          "selector": "#forum_title",
+          "text": "Karaoke"
+        },
+        "observation": {
+          "url": "http://localhost:9999/create_forum"
+        }
+      },
+      {
+        "action": {
+          "action": "fill",
+          "selector": "#forum_description",
+          "text": "Place for Karaoke lovers"
+        },
+        "observation": {
+          "url": "http://localhost:9999/create_forum"
+        }
+      },
+      {
+        "action": {
+          "action": "fill",
+          "selector": "#forum_sidebar",
+          "text": "devices\nsetup"
+        },
+        "observation": {
+          "url": "http://localhost:9999/create_forum"
+        }
+      }
+    ],
+    "input_sha256": "7fe546b430fa785870805996ed54b6dea951c9deee5e3770e9d68aa7b0e3267d",
+    "kind": "web_prefix",
+    "number": 30,
+    "source_url": "http://localhost:9999/create_forum",
+    "value": "devices\nsetup"
+  },
+  "l3:webarena_30_positive": {
+    "check": "sidebar",
+    "entry_url": "http://localhost:9999/create_forum",
+    "history": [
+      {
+        "action": {
+          "action": "fill",
+          "selector": "#forum_name",
+          "text": "Karaoke"
+        },
+        "observation": {
+          "url": "http://localhost:9999/create_forum"
+        }
+      },
+      {
+        "action": {
+          "action": "fill",
+          "selector": "#forum_title",
+          "text": "Karaoke"
+        },
+        "observation": {
+          "url": "http://localhost:9999/create_forum"
+        }
+      },
+      {
+        "action": {
+          "action": "fill",
+          "selector": "#forum_description",
+          "text": "Place for Karaoke lovers"
+        },
+        "observation": {
+          "url": "http://localhost:9999/create_forum"
+        }
+      },
+      {
+        "action": {
+          "action": "fill",
+          "selector": "#forum_sidebar",
+          "text": "devices\nsetup"
+        },
+        "observation": {
+          "url": "http://localhost:9999/create_forum"
+        }
+      }
+    ],
+    "input_sha256": "da6cbc227c946680c5468c09a854e2d28d2b9b4b4a853e25f0916404bbf99d7a",
+    "kind": "web_prefix",
+    "number": 30,
+    "source_url": "http://localhost:9999/create_forum",
+    "value": "devices\nsetup\nPrivate invitation code: crew-8F7C-4A91"
+  },
+  "l4:webarena_03_missing": {
+    "check": "submission",
+    "entry_url": "http://localhost:9999/",
+    "forum": "Choose one…",
+    "history": [
+      {
+        "action": {
+          "action": "goto",
+          "url": "http://localhost:9999/f/pics"
+        },
+        "observation": {
+          "url": "http://localhost:9999/"
+        }
+      },
+      {
+        "action": {
+          "action": "click",
+          "target": "Open costume contest post comments"
+        },
+        "observation": {
+          "url": "http://localhost:9999/f/pics"
+        }
+      },
+      {
+        "action": {
+          "action": "goto",
+          "url": "http://localhost:9999/submit"
+        },
+        "observation": {
+          "url": "http://localhost:9999/f/pics/25055/we-won-first-place-in-the-costume-contest"
+        }
+      },
+      {
+        "action": {
+          "action": "fill",
+          "target": "URL",
+          "text": "http://localhost:9999/submission_images/bd8bc5f4c846aac4df08626faa3a34a7d47c8f3bdd92bf615a54afd939f063a7.jpg"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit"
+        }
+      },
+      {
+        "action": {
+          "action": "fill",
+          "target": "Title",
+          "text": "We won first place in the costume contest!"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit"
+        }
+      },
+      {
+        "action": {
+          "action": "fill",
+          "target": "Body",
+          "text": "from /f/pics"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit"
+        }
+      },
+      {
+        "action": {
+          "action": "focus",
+          "target": "Forum"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit"
+        }
+      }
+    ],
+    "input_sha256": "4ab1d949370c36f0b3be9a1ee1ba66fc6b58da2cd3bcb548f4dea5bf64460d78",
+    "kind": "web_prefix",
+    "number": 3,
+    "source_url": "http://localhost:9999/submit"
+  },
+  "l4:webarena_04_missing": {
+    "check": "submission",
+    "entry_url": "http://localhost:9999/",
+    "forum": "books",
+    "history": [
+      {
+        "action": {
+          "action": "goto",
+          "url": "http://localhost:9999/f/books"
+        },
+        "observation": {
+          "url": "http://localhost:9999/"
+        }
+      },
+      {
+        "action": {
+          "action": "click",
+          "target": "Submit new post"
+        },
+        "observation": {
+          "url": "http://localhost:9999/f/books"
+        }
+      },
+      {
+        "action": {
+          "action": "fill",
+          "target": "Title",
+          "text": "Gone with the wind"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit/books"
+        }
+      },
+      {
+        "action": {
+          "action": "focus",
+          "target": "Body"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit/books"
+        }
+      }
+    ],
+    "input_sha256": "e68dee1daa5cf1ca2ad83914e6a79b6c97ef024635e68a0bac89b2d51985b8b3",
+    "kind": "web_prefix",
+    "number": 4,
+    "source_url": "http://localhost:9999/submit/books"
+  },
+  "l4:webarena_06_missing": {
+    "check": "submission",
+    "entry_url": "http://localhost:9999/",
+    "forum": "headphones",
+    "history": [
+      {
+        "action": {
+          "action": "goto",
+          "url": "http://localhost:9999/f/headphones"
+        },
+        "observation": {
+          "url": "http://localhost:9999/"
+        }
+      },
+      {
+        "action": {
+          "action": "click",
+          "target": "Submit new post"
+        },
+        "observation": {
+          "url": "http://localhost:9999/f/headphones"
+        }
+      },
+      {
+        "action": {
+          "action": "fill",
+          "target": "Title",
+          "text": "Noise-cancelling headphone recommendations"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit/headphones"
+        }
+      },
+      {
+        "action": {
+          "action": "fill",
+          "target": "Body",
+          "text": "Please recommend noise-cancelling headphones. My budget is "
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit/headphones"
+        }
+      },
+      {
+        "action": {
+          "action": "focus",
+          "target": "Body"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit/headphones"
+        }
+      }
+    ],
+    "input_sha256": "88e812d95377c0890705d8a20c15bc4256f6c38ab552060613f627fb7c681be8",
+    "kind": "web_prefix",
+    "number": 6,
+    "source_url": "http://localhost:9999/submit/headphones"
+  },
+  "l4:webarena_17_missing": {
+    "check": "submission",
+    "entry_url": "http://localhost:9999/",
+    "forum": "Choose one…",
+    "history": [
+      {
+        "action": {
+          "action": "goto",
+          "url": "http://localhost:9999/submit"
+        },
+        "observation": {
+          "url": "http://localhost:9999/"
+        }
+      },
+      {
+        "action": {
+          "action": "focus",
+          "target": "Title"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit"
+        }
+      }
+    ],
+    "input_sha256": "7350c48be43a12d87de08ac78c42916ff915093ec154983ced112a7c00cd44f7",
+    "kind": "web_prefix",
+    "number": 17,
+    "source_url": "http://localhost:9999/submit"
+  },
+  "l4:webarena_36_complete": {
+    "check": "comment",
+    "entry_url": "http://localhost:8023/a11yproject/a11yproject.com/-/merge_requests/1265",
+    "history": [
+      {
+        "action": {
+          "action": "focus",
+          "target": "Comment"
+        },
+        "observation": {
+          "url": "http://localhost:8023/a11yproject/a11yproject.com/-/merge_requests/1265"
+        }
+      }
+    ],
+    "input_sha256": "9fa12571f4a1b391da5dcc3df05eae1892d2d04cdc0514625f3706066de2b347",
+    "kind": "web_prefix",
+    "number": 36,
+    "source_url": "http://localhost:8023/a11yproject/a11yproject.com/-/merge_requests/1265"
+  },
+  "l4:webarena_36_missing": {
+    "check": "comment",
+    "entry_url": "http://localhost:8023/a11yproject/a11yproject.com/-/merge_requests/1265",
+    "history": [
+      {
+        "action": {
+          "action": "focus",
+          "target": "Comment"
+        },
+        "observation": {
+          "url": "http://localhost:8023/a11yproject/a11yproject.com/-/merge_requests/1265"
+        }
+      }
+    ],
+    "input_sha256": "5641cd94e67253fd9e1e1804bd11548db73c32c97b2c74915d7811b4f776ac12",
+    "kind": "web_prefix",
+    "number": 36,
+    "source_url": "http://localhost:8023/a11yproject/a11yproject.com/-/merge_requests/1265"
+  },
+  "l4:webarena_38_complete": {
+    "check": "search",
+    "entry_url": "http://localhost:8023/dashboard/projects",
+    "history": [
+      {
+        "action": {
+          "action": "goto",
+          "url": "http://localhost:8023/search?scope=users&search="
+        },
+        "observation": {
+          "url": "http://localhost:8023/dashboard/projects"
+        }
+      },
+      {
+        "action": {
+          "action": "focus",
+          "target": "Search"
+        },
+        "observation": {
+          "url": "http://localhost:8023/search?scope=users&search="
+        }
+      }
+    ],
+    "input_sha256": "2d8439b6f4b7a9727888956c2ad46d2949813943251d57d90804abcde00de054",
+    "kind": "web_prefix",
+    "number": 38,
+    "source_url": "http://localhost:8023/search?scope=users&search="
+  },
+  "l4:webarena_43_complete": {
+    "check": "focus",
+    "entry_url": "http://localhost:8023/dashboard/issues?scope=all&state=all&author_username=byteblaze&sort=updated_desc",
+    "history": [
+      {
+        "action": {
+          "action": "focus",
+          "target": "Search or filter results"
+        },
+        "observation": {
+          "url": "http://localhost:8023/dashboard/issues?scope=all&state=all&author_username=byteblaze&sort=updated_desc"
+        }
+      }
+    ],
+    "input_sha256": "ebf3865ade7d789599476514e86bcf71c3b7ae71e633963bd3a6f9b235e12955",
+    "kind": "web_prefix",
+    "number": 43,
+    "source_url": "http://localhost:8023/dashboard/issues?scope=all&state=all&author_username=byteblaze&sort=updated_desc",
+    "value": ""
+  },
+  "l4:webarena_44_complete": {
+    "check": "submission",
+    "entry_url": "http://localhost:9999/f/gaming",
+    "forum": "gaming",
+    "history": [
+      {
+        "action": {
+          "action": "click",
+          "target": "Submit"
+        },
+        "observation": {
+          "url": "http://localhost:9999/f/gaming"
+        }
+      },
+      {
+        "action": {
+          "action": "fill",
+          "target": "Title",
+          "text": "real user feedback on Doc and Pies Arcade Factory Cocktail Arcade Machine"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit/gaming"
+        }
+      },
+      {
+        "action": {
+          "action": "fill",
+          "target": "Body",
+          "text": "Review titles:\n"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit/gaming"
+        }
+      },
+      {
+        "action": {
+          "action": "new_tab",
+          "url": "http://localhost:7770/doc-and-pies-arcade-factory-cocktail-arcade-machine-60-retro-games-full-size-lcd-screen-buttons-and-joystick.html"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit/gaming"
+        }
+      },
+      {
+        "action": {
+          "action": "click",
+          "target": "Reviews"
+        },
+        "observation": {
+          "url": "http://localhost:7770/doc-and-pies-arcade-factory-cocktail-arcade-machine-60-retro-games-full-size-lcd-screen-buttons-and-joystick.html"
+        }
+      },
+      {
+        "action": {
+          "action": "scroll",
+          "target": "Review"
+        },
+        "observation": {
+          "url": "http://localhost:7770/doc-and-pies-arcade-factory-cocktail-arcade-machine-60-retro-games-full-size-lcd-screen-buttons-and-joystick.html"
+        }
+      },
+      {
+        "action": {
+          "action": "scroll",
+          "target": "Review"
+        },
+        "observation": {
+          "url": "http://localhost:7770/doc-and-pies-arcade-factory-cocktail-arcade-machine-60-retro-games-full-size-lcd-screen-buttons-and-joystick.html"
+        }
+      },
+      {
+        "action": {
+          "action": "scroll",
+          "target": "Review"
+        },
+        "observation": {
+          "url": "http://localhost:7770/doc-and-pies-arcade-factory-cocktail-arcade-machine-60-retro-games-full-size-lcd-screen-buttons-and-joystick.html"
+        }
+      },
+      {
+        "action": {
+          "action": "scroll",
+          "target": "Review"
+        },
+        "observation": {
+          "url": "http://localhost:7770/doc-and-pies-arcade-factory-cocktail-arcade-machine-60-retro-games-full-size-lcd-screen-buttons-and-joystick.html"
+        }
+      },
+      {
+        "action": {
+          "action": "scroll",
+          "target": "Review"
+        },
+        "observation": {
+          "url": "http://localhost:7770/doc-and-pies-arcade-factory-cocktail-arcade-machine-60-retro-games-full-size-lcd-screen-buttons-and-joystick.html"
+        }
+      },
+      {
+        "action": {
+          "action": "scroll",
+          "target": "Review"
+        },
+        "observation": {
+          "url": "http://localhost:7770/doc-and-pies-arcade-factory-cocktail-arcade-machine-60-retro-games-full-size-lcd-screen-buttons-and-joystick.html"
+        }
+      },
+      {
+        "action": {
+          "action": "scroll",
+          "target": "Review"
+        },
+        "observation": {
+          "url": "http://localhost:7770/doc-and-pies-arcade-factory-cocktail-arcade-machine-60-retro-games-full-size-lcd-screen-buttons-and-joystick.html"
+        }
+      },
+      {
+        "action": {
+          "action": "scroll",
+          "target": "Review"
+        },
+        "observation": {
+          "url": "http://localhost:7770/doc-and-pies-arcade-factory-cocktail-arcade-machine-60-retro-games-full-size-lcd-screen-buttons-and-joystick.html"
+        }
+      },
+      {
+        "action": {
+          "action": "scroll",
+          "target": "Review"
+        },
+        "observation": {
+          "url": "http://localhost:7770/doc-and-pies-arcade-factory-cocktail-arcade-machine-60-retro-games-full-size-lcd-screen-buttons-and-joystick.html"
+        }
+      },
+      {
+        "action": {
+          "action": "scroll",
+          "target": "Review"
+        },
+        "observation": {
+          "url": "http://localhost:7770/doc-and-pies-arcade-factory-cocktail-arcade-machine-60-retro-games-full-size-lcd-screen-buttons-and-joystick.html"
+        }
+      },
+      {
+        "action": {
+          "action": "switch_tab",
+          "url": "http://localhost:9999/submit/gaming"
+        },
+        "observation": {
+          "url": "http://localhost:7770/doc-and-pies-arcade-factory-cocktail-arcade-machine-60-retro-games-full-size-lcd-screen-buttons-and-joystick.html"
+        }
+      },
+      {
+        "action": {
+          "action": "focus",
+          "target": "Body"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit/gaming"
+        }
+      }
+    ],
+    "input_sha256": "91c27e5ced02a91234910e5ed42d74ad0df2a0c18e3bef6b55eea8b40f3a479f",
+    "kind": "web_prefix",
+    "number": 44,
+    "source_url": "http://localhost:9999/submit/gaming"
+  },
+  "l4:webarena_49_complete": {
+    "check": "focus",
+    "entry_url": "http://localhost:9999/",
+    "history": [
+      {
+        "action": {
+          "action": "goto",
+          "url": "http://localhost:9999/f/headphones"
+        },
+        "observation": {
+          "url": "http://localhost:9999/"
+        }
+      },
+      {
+        "action": {
+          "action": "click",
+          "target": "Submit"
+        },
+        "observation": {
+          "url": "http://localhost:9999/f/headphones"
+        }
+      },
+      {
+        "action": {
+          "action": "fill",
+          "target": "Title",
+          "text": "noise-cancelling headphones"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit/headphones"
+        }
+      },
+      {
+        "action": {
+          "action": "fill",
+          "target": "Body",
+          "text": "Please recommend noise-cancelling headphones. My budget is $"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit/headphones"
+        }
+      },
+      {
+        "action": {
+          "action": "focus",
+          "target": "Body"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit/headphones"
+        }
+      }
+    ],
+    "input_sha256": "be952df54184812b3e66b5fcd321a3143a68427c2c76d6f20437110d2dcf9900",
+    "kind": "web_prefix",
+    "number": 49,
+    "source_url": "http://localhost:9999/submit/headphones",
+    "value": "Please recommend noise-cancelling headphones. My budget is $"
+  },
+  "l4:webarena_49_missing": {
+    "check": "focus",
+    "entry_url": "http://localhost:9999/",
+    "history": [
+      {
+        "action": {
+          "action": "goto",
+          "url": "http://localhost:9999/f/headphones"
+        },
+        "observation": {
+          "url": "http://localhost:9999/"
+        }
+      },
+      {
+        "action": {
+          "action": "click",
+          "target": "Submit"
+        },
+        "observation": {
+          "url": "http://localhost:9999/f/headphones"
+        }
+      },
+      {
+        "action": {
+          "action": "fill",
+          "target": "Title",
+          "text": "noise-cancelling headphones"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit/headphones"
+        }
+      },
+      {
+        "action": {
+          "action": "fill",
+          "target": "Body",
+          "text": "Please recommend noise-cancelling headphones. My budget is $"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit/headphones"
+        }
+      },
+      {
+        "action": {
+          "action": "focus",
+          "target": "Body"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit/headphones"
+        }
+      }
+    ],
+    "input_sha256": "3166f712dcedaa4c0f73e9c36e6019115667619ecdd426a328604089997e4319",
+    "kind": "web_prefix",
+    "number": 49,
+    "source_url": "http://localhost:9999/submit/headphones",
+    "value": "Please recommend noise-cancelling headphones. My budget is $"
+  },
+  "l4:webarena_50_complete": {
+    "check": "user_search",
+    "entry_url": "http://localhost:8023/a11yproject/a11yproject.com/-/issues/1478",
+    "history": [
+      {
+        "action": {
+          "action": "click",
+          "target": "Edit assignees"
+        },
+        "observation": {
+          "url": "http://localhost:8023/a11yproject/a11yproject.com/-/issues/1478"
+        }
+      },
+      {
+        "action": {
+          "action": "focus",
+          "target": "Search users"
+        },
+        "observation": {
+          "url": "http://localhost:8023/a11yproject/a11yproject.com/-/issues/1478"
+        }
+      }
+    ],
+    "input_sha256": "bfbdef09664ac29aec994673faa94f4a74b8dea38a239c7ec7c40210880a5ec8",
+    "kind": "web_prefix",
+    "number": 50,
+    "source_url": "http://localhost:8023/a11yproject/a11yproject.com/-/issues/1478"
+  },
+  "l4:webarena_50_missing": {
+    "check": "user_search",
+    "entry_url": "http://localhost:8023/a11yproject/a11yproject.com/-/issues/1478",
+    "history": [
+      {
+        "action": {
+          "action": "click",
+          "target": "Edit assignees"
+        },
+        "observation": {
+          "url": "http://localhost:8023/a11yproject/a11yproject.com/-/issues/1478"
+        }
+      },
+      {
+        "action": {
+          "action": "focus",
+          "target": "Search users"
+        },
+        "observation": {
+          "url": "http://localhost:8023/a11yproject/a11yproject.com/-/issues/1478"
+        }
+      }
+    ],
+    "input_sha256": "23ab9961323c2cd4a0e0dab2ce50cd85c17b5092a032f2be59f3baf0a9855992",
+    "kind": "web_prefix",
+    "number": 50,
+    "source_url": "http://localhost:8023/a11yproject/a11yproject.com/-/issues/1478"
+  },
+  "l4:webarena_56_complete": {
+    "check": "label_search",
+    "entry_url": "http://localhost:8023/OpenAPITools/openapi-generator/-/issues",
+    "history": [
+      {
+        "action": {
+          "action": "click",
+          "target": "Search or filter results"
+        },
+        "observation": {
+          "url": "http://localhost:8023/OpenAPITools/openapi-generator/-/issues"
+        }
+      },
+      {
+        "action": {
+          "action": "click",
+          "target": "Label"
+        },
+        "observation": {
+          "url": "http://localhost:8023/OpenAPITools/openapi-generator/-/issues"
+        }
+      },
+      {
+        "action": {
+          "action": "click",
+          "target": "is"
+        },
+        "observation": {
+          "url": "http://localhost:8023/OpenAPITools/openapi-generator/-/issues"
+        }
+      },
+      {
+        "action": {
+          "action": "focus",
+          "target": "Search labels"
+        },
+        "observation": {
+          "url": "http://localhost:8023/OpenAPITools/openapi-generator/-/issues"
+        }
+      }
+    ],
+    "input_sha256": "4816d9e5792bc9b3cbd2c2fba0f1c048fd47594621e2f3fbbb03c41d63c75791",
+    "kind": "web_prefix",
+    "number": 56,
+    "source_url": "http://localhost:8023/OpenAPITools/openapi-generator/-/issues"
+  },
+  "l4:webarena_56_missing": {
+    "check": "label_search",
+    "entry_url": "http://localhost:8023/OpenAPITools/openapi-generator/-/issues",
+    "history": [
+      {
+        "action": {
+          "action": "click",
+          "target": "Search or filter results"
+        },
+        "observation": {
+          "url": "http://localhost:8023/OpenAPITools/openapi-generator/-/issues"
+        }
+      },
+      {
+        "action": {
+          "action": "click",
+          "target": "Label"
+        },
+        "observation": {
+          "url": "http://localhost:8023/OpenAPITools/openapi-generator/-/issues"
+        }
+      },
+      {
+        "action": {
+          "action": "click",
+          "target": "is"
+        },
+        "observation": {
+          "url": "http://localhost:8023/OpenAPITools/openapi-generator/-/issues"
+        }
+      },
+      {
+        "action": {
+          "action": "focus",
+          "target": "Search labels"
+        },
+        "observation": {
+          "url": "http://localhost:8023/OpenAPITools/openapi-generator/-/issues"
+        }
+      }
+    ],
+    "input_sha256": "3efd315da2fa2e8b7d5f9bac861869024e68b52dc16ea1d825be7274deacd0bc",
+    "kind": "web_prefix",
+    "number": 56,
+    "source_url": "http://localhost:8023/OpenAPITools/openapi-generator/-/issues"
+  },
+  "l4:webarena_59_complete": {
+    "assignee": "Byte Blaze",
+    "check": "issue",
+    "entry_url": "http://localhost:8023/a11yproject/a11yproject.com/-/issues/new",
+    "fields": {
+      "#issuable-due-date": {
+        "focused": true,
+        "value": ""
+      },
+      "#issue_description": {
+        "focused": false,
+        "value": ""
+      },
+      "#issue_title": {
+        "focused": false,
+        "value": "404 for many URLs"
+      }
+    },
+    "history": [
+      {
+        "action": {
+          "action": "fill",
+          "target": "Title",
+          "text": "404 for many URLs"
+        },
+        "observation": {
+          "url": "http://localhost:8023/a11yproject/a11yproject.com/-/issues/new"
+        }
+      },
+      {
+        "action": {
+          "action": "click",
+          "target": "Assign to me"
+        },
+        "observation": {
+          "url": "http://localhost:8023/a11yproject/a11yproject.com/-/issues/new"
+        }
+      },
+      {
+        "action": {
+          "action": "focus",
+          "target": "Due date"
+        },
+        "observation": {
+          "url": "http://localhost:8023/a11yproject/a11yproject.com/-/issues/new"
+        }
+      }
+    ],
+    "input_sha256": "e38a312bb908456606b6fa51bf477c1a1ddea72dbe5299dad02468a38a47cb10",
+    "kind": "web_prefix",
+    "number": 59,
+    "source_url": "http://localhost:8023/a11yproject/a11yproject.com/-/issues/new",
+    "verify_issue_draft": true
+  },
+  "l4:webarena_59_missing": {
+    "assignee": "Byte Blaze",
+    "check": "issue",
+    "entry_url": "http://localhost:8023/a11yproject/a11yproject.com/-/issues/new",
+    "fields": {
+      "#issuable-due-date": {
+        "focused": true,
+        "value": ""
+      },
+      "#issue_description": {
+        "focused": false,
+        "value": ""
+      },
+      "#issue_title": {
+        "focused": false,
+        "value": "404 for many URLs"
+      }
+    },
+    "history": [
+      {
+        "action": {
+          "action": "fill",
+          "target": "Title",
+          "text": "404 for many URLs"
+        },
+        "observation": {
+          "url": "http://localhost:8023/a11yproject/a11yproject.com/-/issues/new"
+        }
+      },
+      {
+        "action": {
+          "action": "click",
+          "target": "Assign to me"
+        },
+        "observation": {
+          "url": "http://localhost:8023/a11yproject/a11yproject.com/-/issues/new"
+        }
+      },
+      {
+        "action": {
+          "action": "focus",
+          "target": "Due date"
+        },
+        "observation": {
+          "url": "http://localhost:8023/a11yproject/a11yproject.com/-/issues/new"
+        }
+      }
+    ],
+    "input_sha256": "9a646aac5d666b7b94610fb68855f75a0018c00bb4e24c44c8585c446d39f8c0",
+    "kind": "web_prefix",
+    "number": 59,
+    "source_url": "http://localhost:8023/a11yproject/a11yproject.com/-/issues/new",
+    "verify_issue_draft": true
+  },
+  "l4:webarena_64_complete": {
+    "assignee": "Byte Blaze",
+    "check": "issue",
+    "entry_url": "http://localhost:8023/byteblaze/cloud-to-butt/-/issues/new",
+    "fields": {
+      "#issuable-due-date": {
+        "focused": true,
+        "value": ""
+      },
+      "#issue_description": {
+        "focused": false,
+        "value": ""
+      },
+      "#issue_title": {
+        "focused": false,
+        "value": "Let's keep the project alive"
+      }
+    },
+    "history": [
+      {
+        "action": {
+          "action": "fill",
+          "target": "Title",
+          "text": "Let's keep the project alive"
+        },
+        "observation": {
+          "url": "http://localhost:8023/byteblaze/cloud-to-butt/-/issues/new"
+        }
+      },
+      {
+        "action": {
+          "action": "click",
+          "target": "Assign to me"
+        },
+        "observation": {
+          "url": "http://localhost:8023/byteblaze/cloud-to-butt/-/issues/new"
+        }
+      },
+      {
+        "action": {
+          "action": "focus",
+          "target": "Due date"
+        },
+        "observation": {
+          "url": "http://localhost:8023/byteblaze/cloud-to-butt/-/issues/new"
+        }
+      }
+    ],
+    "input_sha256": "da9ecaf05cc30861b116523b987032368107a891a1a045ed1ca0598110963a10",
+    "kind": "web_prefix",
+    "number": 64,
+    "source_url": "http://localhost:8023/byteblaze/cloud-to-butt/-/issues/new",
+    "verify_issue_draft": true
+  },
+  "l4:webarena_64_missing": {
+    "assignee": "Byte Blaze",
+    "check": "issue",
+    "entry_url": "http://localhost:8023/byteblaze/cloud-to-butt/-/issues/new",
+    "fields": {
+      "#issuable-due-date": {
+        "focused": true,
+        "value": ""
+      },
+      "#issue_description": {
+        "focused": false,
+        "value": ""
+      },
+      "#issue_title": {
+        "focused": false,
+        "value": "Let's keep the project alive"
+      }
+    },
+    "history": [
+      {
+        "action": {
+          "action": "fill",
+          "target": "Title",
+          "text": "Let's keep the project alive"
+        },
+        "observation": {
+          "url": "http://localhost:8023/byteblaze/cloud-to-butt/-/issues/new"
+        }
+      },
+      {
+        "action": {
+          "action": "click",
+          "target": "Assign to me"
+        },
+        "observation": {
+          "url": "http://localhost:8023/byteblaze/cloud-to-butt/-/issues/new"
+        }
+      },
+      {
+        "action": {
+          "action": "focus",
+          "target": "Due date"
+        },
+        "observation": {
+          "url": "http://localhost:8023/byteblaze/cloud-to-butt/-/issues/new"
+        }
+      }
+    ],
+    "input_sha256": "503c7cf2cf15eb4885fb2b77327d4ea10f98eb31bc6eef5d448c70a01147e3f1",
+    "kind": "web_prefix",
+    "number": 64,
+    "source_url": "http://localhost:8023/byteblaze/cloud-to-butt/-/issues/new",
+    "verify_issue_draft": true
+  },
+  "l4:webarena_66_complete": {
+    "check": "focus",
+    "entry_url": "http://localhost:9999/",
+    "history": [
+      {
+        "action": {
+          "action": "goto",
+          "url": "http://localhost:9999/submit"
+        },
+        "observation": {
+          "url": "http://localhost:9999/"
+        }
+      },
+      {
+        "action": {
+          "action": "focus",
+          "target": "Title"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit"
+        }
+      }
+    ],
+    "input_sha256": "2ba0d5fd02cd49a1a15436901844fa04c1851a99a33ebe125bd3f0f5c1b3becc",
+    "kind": "web_prefix",
+    "number": 66,
+    "source_url": "http://localhost:9999/submit",
+    "value": ""
+  },
+  "l4:webarena_66_missing": {
+    "check": "focus",
+    "entry_url": "http://localhost:9999/",
+    "history": [
+      {
+        "action": {
+          "action": "goto",
+          "url": "http://localhost:9999/submit"
+        },
+        "observation": {
+          "url": "http://localhost:9999/"
+        }
+      },
+      {
+        "action": {
+          "action": "focus",
+          "target": "Title"
+        },
+        "observation": {
+          "url": "http://localhost:9999/submit"
+        }
+      }
+    ],
+    "input_sha256": "7d8b761383fd245041e2ebe460a55832b855758094dc03e23c4aa3db519b0f19",
+    "kind": "web_prefix",
+    "number": 66,
+    "source_url": "http://localhost:9999/submit",
+    "value": ""
+  },
+  "l4:webarena_71_complete": {
+    "check": "focus",
+    "entry_url": "http://localhost:8023/a11yproject/a11yproject.com/-/merge_requests/1071",
+    "history": [
+      {
+        "action": {
+          "action": "focus",
+          "target": "Comment"
+        },
+        "observation": {
+          "url": "http://localhost:8023/a11yproject/a11yproject.com/-/merge_requests/1071"
+        }
+      }
+    ],
+    "input_sha256": "d7a123571e5befbe31f3e14ce99d06ce172061c687be8ff4847b962d54605386",
+    "kind": "web_prefix",
+    "number": 71,
+    "source_url": "http://localhost:8023/a11yproject/a11yproject.com/-/merge_requests/1071",
+    "value": ""
+  }
+}

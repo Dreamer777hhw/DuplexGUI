@@ -40,6 +40,8 @@ def main():
     from duplexbench_l0_l5.integrations.direct_launch import direct_web, web_command, web_environment
     if direct_web(args.model, episode):
         command = web_command(command)
+    elif episode['base_task']['platform'] == 'webarena' and not os.environ.get('DISPLAY'):
+        command = [sys.executable, str(BENCH / 'scripts/run_with_xvfb.py'), '--', *command]
     plan=dict(model=args.model,episode_id=args.episode,level='L2',applicable=applicable,command=command,
         missing_inputs=missing,conditioned_on_l0_success=False,observation_window_s=args.observation_window,
         evaluators=['existing task-scoped semantic evaluator','original native evaluator as separate diagnostic'],
@@ -56,7 +58,7 @@ def main():
                 'DUPLEXBENCH_EXTERNAL_MODEL_API','HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','http_proxy','https_proxy','all_proxy'):
         env.pop(key,None)
     env['NO_PROXY']=env['no_proxy']='localhost,127.0.0.1'
-    env['PYTHONPATH']=str(BENCH.parent/'third_party/Realtime-Venus')+os.pathsep+str(BENCH/'src')+os.pathsep+env.get('PYTHONPATH','')
+    env['PYTHONPATH']=str(BENCH/'src/duplexbench_l0_l5/vendor/realtime_venus')+os.pathsep+str(BENCH.parent/'third_party/Realtime-Venus')+os.pathsep+str(BENCH/'src')+os.pathsep+env.get('PYTHONPATH','')
     if direct_web(args.model, episode):
         env = web_environment(env)
     with (args.output/'runner.log').open('w') as log:

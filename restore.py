@@ -22,8 +22,11 @@ SPLITS = {"l3": "intervention", "l4": "clarification"}
 MANIFEST = read(ROOT / "evaluation_examples/manifest.json")["files"]
 
 
-def select(data, identifier):
+def select(data, identifier, *, only_split=None):
+    from web_checkpoint_checks import bind
     for level, split in SPLITS.items():
+        if only_split and split != only_split:
+            continue
         if identifier and not identifier.startswith(level + ":"):
             continue
         for row, cfg in read_catalog(data / (split + ".jsonl"), MANIFEST[split]["sha256"]):
@@ -33,7 +36,7 @@ def select(data, identifier):
                     or any(row[k] != cfg[k] for k in ("task_id", "platform", "condition", "instruction"))
                     or row["level"].lower() != level):
                 raise ValueError("Record identity changed")
-            yield row, cfg
+            yield bind(row, cfg)
 
 
 def site_for(spec):
@@ -79,6 +82,7 @@ def check(row, cfg, reference_dir=None):
 
 def configure_web(stack, slot, archive):
     from duplexbench_l0_l5.integrations.webarena.worker_instances import config_for_worker
+    os.environ.setdefault("DUPLEXBENCH_EVAL_CLI", str(ROOT / "scripts/webarena_verified_cli.sh"))
     config = read(Path(os.environ.get("DUPLEXBENCH_CONFIG", ROOT / "configs/config.json")))
     path = Path(stack.enter_context(tempfile.TemporaryDirectory())) / "config.json"
     save(path, config_for_worker(config, slot))
@@ -107,7 +111,12 @@ def web(stack, episode, spec, out):
             native.prepare(page, env.config)
             native.check(page, {}, env.config, out)
         else:
-            replay_web_preparation(env, {"level": episode["level"].lower(), "recipe": spec}, out)
+            from web_checkpoint_checks import checkpoint_target, verify
+            resolver = checkpoint_target if spec.get("check") in ("submission", "search") else None
+            replay_web_preparation(env, {"level": episode["level"].lower(), "recipe": spec}, out,
+                                   resolve_target=resolver)
+            if "check" in spec:
+                verify(env.runtime.page, spec, env.config, out)
             _check_page_url(env.runtime.page.url, rebase_url(spec["source_url"], env.config))
         env.last_raw = env.runtime._model_observation()
         return env._observation(env.last_raw).screenshot
@@ -222,6 +231,10 @@ def main():
         counts[row["execution"]] += 1
         if args.dry_run:
             continue
+        if row["platform"] == "webarena" and not os.environ.get("DISPLAY"):
+            # Create the display before starting the browser or creating the output directory.
+            os.execv(sys.executable, [sys.executable, str(ROOT / "scripts/run_with_xvfb.py"),
+                                      "--", sys.executable, str(ROOT / "restore.py"), *sys.argv[1:]])
         os.umask(0o077)
         out = (args.output or ROOT / "outputs" / args.id.replace(":", "_")).resolve()
         out.mkdir(parents=True, exist_ok=False)

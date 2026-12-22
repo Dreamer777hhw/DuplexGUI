@@ -50,6 +50,11 @@ def main():
                 if config["episode_id"] != row["id"] or config["level"] != NATIVE[split]:
                     raise ValueError("Task metadata mismatch")
                 config = resolve(config, ROOT.parent, MANIFEST)
+            if split in ("intervention", "clarification"):
+                import restore
+                from web_checkpoint_checks import bind
+                row, config = bind(row, config)
+                restore.check(row, config)
             if args.command == "materialize":
                 dest = args.output / split / row["platform"] / (row["id"].replace(":", "_") + ".json")
                 if not dest.resolve().is_relative_to(args.output.resolve()):

@@ -3,13 +3,14 @@ import argparse
 import os
 from pathlib import Path
 import select
+import shutil
 import subprocess
 import tempfile
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--xvfb', default=str(
+    parser.add_argument('--xvfb', default=os.environ.get('DUPLEXBENCH_XVFB') or shutil.which('Xvfb') or str(
         Path(__file__).resolve().parents[2] / 'third_party/xvfb/usr/bin/Xvfb'))
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
