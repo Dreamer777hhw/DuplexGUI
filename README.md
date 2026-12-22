@@ -14,11 +14,75 @@ Haowen Hu<sup>1</sup>, Liuxin Zhang<sup>2</sup>, Hui Li<sup>2</sup>, Pengzhou Ch
 
 </div>
 
-**DuplexGUI** evaluates how GUI agents communicate while they work. Can an agent hear a correction halfway through a task, apply it to the right part of the screen, and ask about a missing detail before continuing?
+[![From task-centric GUI execution to full-duplex interaction](docs/assets/overview.png)](docs/assets/overview.pdf)
 
-![An agent formats a spreadsheet. The user narrows the task to the Spent column, and the agent asks how many decimal places to show.](docs/assets/overview.png)
+**Figure 1.** From task-centric GUI execution to full-duplex interaction. A user interrupts spreadsheet formatting to restrict edits to Spent; the agent then asks for the missing precision before continuing. Dialogue and waveforms are illustrative, with screenshots from the same task.
 
-The paper studies eight systems on web, mobile, and desktop tasks. It separates a decision to respond, intervene, or switch tasks from the effect of that decision on the environment.
+[Quick start](#quick-start) · [Live environments](#live-environments) · [Main results](#main-results) · [Citation](#citation)
+
+## Abstract
+
+Despite advances in visual grounding and multi-step task execution, GUI agents are commonly evaluated under pre-specified task requirements that remain fixed throughout execution. In practice, user intent and interface states continue to evolve during execution, requiring bidirectional interaction in which new user feedback guides subsequent actions and GUI observations inform clarification or intervention.
+
+We introduce DuplexGUI, a benchmark for full-duplex GUI interaction, where bidirectional communication proceeds concurrently with task execution. DuplexGUI evaluates responsiveness, proactivity, and task coordination across web, mobile, and desktop environments through five tasks. It comprises 2,831 fixed interaction instances, supplemented by model-specific coordination episodes. The benchmark separates interaction decisions from execution outcomes, assesses the need for intervention in paired contexts, and checks whether agents preserve task requirements and progress when adapting or switching tasks.
+
+We evaluate eight systems spanning framework-based, collaborative, and native-duplex configurations. Results reveal a substantial gap between understanding user input and acting on it. Among updates correctly understood by collaborative frontends, only 18.18–34.48% are successfully executed. Paired evaluations expose both missed interventions and redundant questions, while coordination episodes reveal failures to follow priorities and complete resumed work. These findings highlight the need to evaluate how communication shapes ongoing execution and identify state-grounded intervention, effective task redirection, and context retention as key challenges for full-duplex GUI agents.
+
+## Interaction Requirements
+
+[![Overview of DuplexGUI](docs/assets/fig2_capability_design.png)](docs/assets/fig2_capability_design.pdf)
+
+**Figure 2.** Overview of DuplexGUI. The upper row shows the three evaluated duplex GUI architectures. Below, responsiveness covers incoming messages and revised or cancelled requests; proactivity covers intervention and clarification grounded in GUI states; task coordination requires completing a newly prioritized task before resuming unfinished work.
+
+- **Responsiveness.** Agents should interpret incoming user messages in the context of the ongoing task and prior exchanges to determine appropriate interaction and execution behavior. (i) Interaction control requires deciding whether to reply, remain silent, or delegate additional work. (ii) Task adaptation requires incorporating revised or cancelled requests into ongoing execution.
+- **Proactivity.** Agents should initiate interaction when the current GUI state reveals a risk or missing information, and continue execution when no intervention is needed.
+- **Task coordination.** When a user prioritizes another task during execution, the agent should retain the interrupted task's requirements and progress, complete the prioritized task, and then resume and finish the interrupted task without further reminders.
+
+## Data Construction
+
+We build on tasks from WebArena-Verified, AndroidWorld, and OSWorld-Verified across web, mobile, and desktop environments, respectively. We retain their task contexts and evaluators, and introduce user messages, controlled changes to interface states or task information, and task interruptions to construct interaction scenarios.
+
+<a href="docs/assets/dataset_distribution.pdf"><img src="docs/assets/dataset_distribution.png" width="525" alt="Composition of DuplexGUI across five interaction tasks, showing instance counts and representative scenarios"></a>
+
+**Figure 3.** Composition of DuplexGUI across five interaction tasks, showing instance counts and representative scenarios. The benchmark comprises 2,831 fixed interaction instances and model-specific coordination episodes.
+
+## Main Results
+
+We conduct experiments in WebArena, AndroidWorld, and OSWorld using each model's native observation format and action interface. Both collaborative systems use UI-Venus-2 as the GUI executor. We report sample-weighted results across supported platforms, retaining partial credit from official evaluators for base tasks.
+
+[Table 1 · CSV](docs/results.csv) · [Table 1 · Project page](https://dreamer777hhw.github.io/DuplexGUI/#table-1)
+
+<a href="docs/assets/capability_radar.pdf"><img src="docs/assets/capability_radar.png" width="525" alt="Capability profiles on DuplexGUI"></a>
+
+**Figure 4.** Capability profiles on DuplexGUI. Panels (a–c) compare platforms. Panel (d) shows duplex response and silence decisions.
+
+**Responsiveness.** Interaction control reveals both missed replies and unnecessary responses. In Table 1, GUI-Owl and MAI-UI frequently remain silent but miss messages requiring replies, while UI-Venus-2 achieves a better balance between the two behaviors. Collaborative systems readily respond but also produce unnecessary replies to acknowledgments. These contrasting patterns show why response and silence must be assessed together.
+
+Correctly understanding a user update does not ensure that execution follows it. Table 3 shows that Gander and Realtime-Venus often fail to complete updated tasks even when their frontends correctly interpret the revised intent. Valid cancellation requests likewise do not consistently produce state restoration. These results locate part of the difficulty after request interpretation, where the revised instruction must govern ongoing GUI execution.
+
+[![Paired outcomes on web and mobile](docs/assets/context_analysis.png)](docs/assets/context_analysis.pdf)
+
+**Figure 5.** Paired outcomes on web and mobile. Panels a and b group risk and clarification pairs by correctness on each condition. Panel c shows success on both conditions by missing-information type. Percentages use fully assessed pairs. Details appear in Appendix D.4.
+
+**Proactivity.** Appropriate intervention requires distinguishing when to communicate from when to continue execution. In Figure 5, most systems more often pass only the risk control than both conditions. This gap shows that acceptable actions in ordinary contexts do not ensure appropriate responses or actions when GUI evidence reveals a conflict with task requirements before the next GUI action.
+
+Clarification requires sensitivity to whether necessary information is available. The paired outcomes expose failures in both directions, with some systems frequently passing only the missing-information condition and others predominantly passing only its complete-information control. The former pattern indicates difficulty proceeding appropriately despite sufficient information, while the latter indicates difficulty resolving an information gap. Appropriate questions can coexist with failures to act on available information.
+
+**Task coordination.** Changing task priorities exposes failures in execution order and task resumption even for tasks agents can complete independently. MAI-UI can complete both tasks while continuing the original task before addressing the new priority. Qwen3.5 and UI-Venus-2 sometimes complete the prioritized task and return to the original workspace without finishing the remaining work. Workspace transitions alone therefore do not establish successful resumption.
+
+### Evaluation Reliability
+
+<a href="docs/assets/human_alignment.pdf"><img src="docs/assets/human_alignment.png" width="525" alt="Human judgment agreement"></a>
+
+**Figure 6.** Human judgment agreement. Model–platform pass rates across Web, Mobile, and Desktop, with least-squares fits and Pearson ρ. Response-level agreement appears in Appendix E.1.
+
+Figure 6 shows a positive correlation between automatic and human scores. Correlations assess model-level consistency, while individual agreement evaluates response correctness. These complementary checks support cross-architecture analysis.
+
+### Interaction Latency
+
+Similar first-word latencies can mask differences in how long users wait for a progress update. In Table 5, MOSS-VL and Realtime-Venus begin speaking at similar times during interaction control, but MOSS-VL takes longer on average to address the user's question. The recorded replies show that MOSS-VL often describes the current GUI state or ongoing action only in a later utterance.
+
+Speech following an interruption can still concern the original task. In most Realtime-Venus trajectories with speech after an update or cancellation, the first utterance comes from work already underway when the user intervenes. Relying on the first word alone would count a progress report on a cancelled task as a response to the cancellation itself.
 
 ## What's included
 
