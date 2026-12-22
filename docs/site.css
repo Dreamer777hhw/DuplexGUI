@@ -59,6 +59,8 @@ sup { color:var(--blue); font-size:.7em; line-height:0; margin:0 .18em; font-wei
 .btn:hover { background:var(--bg); border-color:#a6bada }
 .primary { background:var(--ink); color:white; border-color:var(--ink) }
 .primary:hover { color:white; background:var(--blue); border-color:var(--blue) }
+.intro { max-width:49rem; margin:0 auto 32px; font-size:1.1rem; text-align:center; text-wrap:balance }
+.intro strong,#findings strong { color:var(--ink) }
 figure { min-width:0 }
 .plate { display:block; position:relative; cursor:zoom-in }
 .plate img { display:block; width:100%; height:auto }
@@ -180,6 +182,7 @@ dialog .line { padding:0 3px 10px }
   .aff { margin:11px 0 21px; font-size:.81rem; line-height:1.35; column-gap:.86em; row-gap:5px }
   .links { gap:8px }
   .btn { font-size:.908rem; padding:8px 14px; min-height:41px }
+  .intro { font-size:1rem; margin-bottom:22px; text-align:left; text-wrap:pretty }
   .stats { flex-wrap:wrap; gap:22px 0; padding:20px 0; margin-top:26px }
   .stats a { width:50% }
   .stats a:nth-child(3) { border:0 }

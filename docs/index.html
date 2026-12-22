@@ -19,7 +19,7 @@
 <link rel="icon" type="image/svg+xml" sizes="any" href="assets/brand/favicon.svg">
 <link rel="apple-touch-icon" sizes="180x180" href="assets/brand/icon-180.png">
 <link rel="canonical" href="https://dreamer777hhw.github.io/DuplexGUI/">
-<meta property="og:description" content="DuplexGUI evaluates responsiveness, proactivity, and task coordination across web, mobile, and desktop environments through five tasks.">
+<meta property="og:description" content="Does a user’s correction change the agent’s next action? Can the agent spot a risk on screen and warn the user in time? DuplexGUI evaluates full-duplex interaction across web, mobile, and desktop environments.">
 <meta property="og:url" content="https://dreamer777hhw.github.io/DuplexGUI/">
 <meta name="theme-color" content="#ffffff">
 <link rel="preload" href="assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
@@ -47,6 +47,7 @@
   </div>
 </div>
 <div class="wrap">
+  <p class="intro"><a href="https://openai.com/index/meet-skydive/">OpenAI’s Skydive</a> uses live desktop video and lets users change course by voice mid-task. <strong>DuplexGUI</strong> tests both sides of real-time collaboration. Does a user’s correction change the agent’s next action? Can the agent spot a risk on screen and warn the user in time?</p>
   <figure id="fig-1">
   <a class="plate" data-zoom href="assets/overview.pdf" aria-label="Enlarge Figure 1"><img src="assets/overview.png" width="3120" height="858" alt="From task-centric GUI execution to full-duplex interaction" fetchpriority="high"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M4 14v6h6M20 4l-6 6M4 20l6-6"/></svg></span></a>
   <figcaption><a href="assets/overview.pdf">Figure 1.</a> From task-centric GUI execution to full-duplex interaction. A user interrupts spreadsheet formatting to restrict edits to Spent; the agent then asks for the missing precision before continuing. Dialogue and waveforms are illustrative, with screenshots from the same task.</figcaption>
@@ -55,7 +56,7 @@
 </div>
 <section id="benchmark" class="wrap">
   <h2>Explore the tasks</h2>
-  <p id="abstract">DuplexGUI evaluates responsiveness, proactivity, and task coordination across web, mobile, and desktop environments through five tasks. It comprises 2,831 fixed interaction instances, supplemented by model-specific coordination episodes.</p>
+  <p id="abstract">DuplexGUI evaluates responsiveness, proactivity, and task coordination across web, mobile, and desktop environments through five tasks. The benchmark separates interaction decisions from execution outcomes, assesses the need for intervention in paired contexts, and checks whether agents preserve task requirements and progress when adapting or switching tasks.</p>
   <div class="task-box switcher">
 <div class="tabs" aria-label="Interaction task"><a href="#l1" id="tab-l1"><small>L1</small> Interaction control</a>
 <a href="#l2" id="tab-l2"><small>L2</small> Task adaptation</a>
@@ -146,6 +147,7 @@
 </section>
 <section id="findings" class="wrap">
   <h2>What the results show</h2>
+  <p>Results reveal a substantial gap between <strong>understanding user input and acting on it</strong>. Paired evaluations expose both missed interventions and redundant questions, while coordination episodes reveal failures to follow priorities and complete resumed work.</p>
   <div id="data" class="paired"><figure id="fig-3">
   <a class="plate" data-zoom href="assets/dataset_distribution.pdf" aria-label="Enlarge Figure 3"><img src="assets/dataset_distribution.png" width="1520" height="1552" alt="Composition of DuplexGUI across five interaction tasks, showing instance counts and representative scenarios" loading="lazy"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M4 14v6h6M20 4l-6 6M4 20l6-6"/></svg></span></a>
   <figcaption><a href="assets/dataset_distribution.pdf">Figure 3.</a> Composition of DuplexGUI across five interaction tasks, showing instance counts and representative scenarios. The benchmark comprises 2,831 fixed interaction instances and model-specific coordination episodes.</figcaption>
