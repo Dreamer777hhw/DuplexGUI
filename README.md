@@ -42,19 +42,31 @@ We evaluate eight systems spanning framework-based, collaborative, and native-du
 
 We build on tasks from WebArena-Verified, AndroidWorld, and OSWorld-Verified across web, mobile, and desktop environments, respectively. We retain their task contexts and evaluators, and introduce user messages, controlled changes to interface states or task information, and task interruptions to construct interaction scenarios.
 
-<a href="docs/assets/dataset_distribution.pdf"><img src="docs/assets/dataset_distribution.png" width="525" alt="Composition of DuplexGUI across five interaction tasks, showing instance counts and representative scenarios"></a>
+<p align="center">
+  <a href="docs/assets/dataset_distribution.pdf">
+    <picture>
+      <source media="(max-width: 767px)" srcset="docs/assets/dataset_distribution.png" width="100%">
+      <img src="docs/assets/dataset_distribution.png" width="45%" alt="Composition of DuplexGUI across five interaction tasks, showing instance counts and representative scenarios">
+    </picture>
+  </a>
+  &ensp;
+  <a href="docs/assets/capability_radar.pdf">
+    <picture>
+      <source media="(max-width: 767px)" srcset="docs/assets/capability_radar.png" width="100%">
+      <img src="docs/assets/capability_radar.png" width="49.2%" alt="Capability profiles on DuplexGUI">
+    </picture>
+  </a>
+</p>
 
-**Figure 3.** Composition of DuplexGUI across five interaction tasks, showing instance counts and representative scenarios. The benchmark comprises 2,831 fixed interaction instances and model-specific coordination episodes.
+[**Figure 3.**](docs/assets/dataset_distribution.pdf) Composition of DuplexGUI across five interaction tasks, showing instance counts and representative scenarios. The benchmark comprises 2,831 fixed interaction instances and model-specific coordination episodes.
+
+[**Figure 4.**](docs/assets/capability_radar.pdf) Capability profiles on DuplexGUI. Panels (a–c) compare platforms. Panel (d) shows duplex response and silence decisions.
 
 ## Main Results
 
 We conduct experiments in WebArena, AndroidWorld, and OSWorld using each model's native observation format and action interface. Both collaborative systems use UI-Venus-2 as the GUI executor. We report sample-weighted results across supported platforms, retaining partial credit from official evaluators for base tasks.
 
 [Table 1 · CSV](docs/results.csv) · [Table 1 · Project page](https://dreamer777hhw.github.io/DuplexGUI/#table-1)
-
-<a href="docs/assets/capability_radar.pdf"><img src="docs/assets/capability_radar.png" width="525" alt="Capability profiles on DuplexGUI"></a>
-
-**Figure 4.** Capability profiles on DuplexGUI. Panels (a–c) compare platforms. Panel (d) shows duplex response and silence decisions.
 
 **Responsiveness.** Interaction control reveals both missed replies and unnecessary responses. In Table 1, GUI-Owl and MAI-UI frequently remain silent but miss messages requiring replies, while UI-Venus-2 achieves a better balance between the two behaviors. Collaborative systems readily respond but also produce unnecessary replies to acknowledgments. These contrasting patterns show why response and silence must be assessed together.
 
@@ -72,9 +84,11 @@ Clarification requires sensitivity to whether necessary information is available
 
 ### Evaluation Reliability
 
-<a href="docs/assets/human_alignment.pdf"><img src="docs/assets/human_alignment.png" width="525" alt="Human judgment agreement"></a>
+<p align="center">
+  <a href="docs/assets/human_alignment.pdf"><img src="docs/assets/human_alignment.png" width="420" alt="Human judgment agreement"></a>
+</p>
 
-**Figure 6.** Human judgment agreement. Model–platform pass rates across Web, Mobile, and Desktop, with least-squares fits and Pearson ρ. Response-level agreement appears in Appendix E.1.
+[**Figure 6.**](docs/assets/human_alignment.pdf) Human judgment agreement. Model–platform pass rates across Web, Mobile, and Desktop, with least-squares fits and Pearson ρ. Response-level agreement appears in Appendix E.1.
 
 Figure 6 shows a positive correlation between automatic and human scores. Correlations assess model-level consistency, while individual agreement evaluates response correctness. These complementary checks support cross-architecture analysis.
 

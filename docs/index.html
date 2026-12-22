@@ -65,10 +65,11 @@ figcaption a,.note b{font-weight:650}
 .tasks article:nth-child(3){border-color:#639585}
 .tasks h3{font-size:20px}
 .tasks p{font-size:15.5px;line-height:1.6;margin-top:9px}
-.split{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:clamp(32px,6vw,80px);align-items:center}
-.split figure{margin:0}
+/* Both plots are 1520px wide. Match their displayed heights without cropping. */
+.figure-pair{display:grid;grid-template-columns:1419fr 1552fr;gap:clamp(24px,4vw,48px);margin:30px 0}
+.figure-pair figure{margin:0;min-width:0}
 .finding{margin-top:42px}
-#results p{max-width:none}
+#data p,#results p,#reliability p{max-width:none}
 #table-1{scroll-margin-top:25px}
 .scroll{overflow:auto;border-block:1px solid #c7d2e1;margin-top:24px}
 table{border-collapse:collapse;width:100%;font-size:13px;line-height:1.4;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -77,18 +78,22 @@ th:first-child{text-align:left}
 thead th{vertical-align:bottom}
 tbody th:first-child,thead th:first-child{background:white;position:sticky;left:0}
 .group th:first-child{position:static;background:var(--paper);color:var(--dim);font-size:12px;font-weight:600;letter-spacing:.01em;border-block:1px solid var(--line)}
-#reliability{grid-template-columns:1fr 1fr}
-#fig-6{max-width:435px;justify-self:center}
+#fig-6{max-width:76ch;margin:24px auto}
+#fig-6>a{max-width:435px;margin:auto}
+#fig-6 figcaption{text-align:center;text-wrap:balance}
 pre{overflow:auto;border:1px solid var(--line);background:var(--paper);padding:20px 22px;border-radius:12px;line-height:1.65;margin:20px 0 0;font-size:13px}
 footer{padding:24px 0 48px;font-size:13px;color:var(--dim)}
 .between{gap:14px}
 @media(max-width:900px){
 .tasks{gap:18px}.tasks p{font-size:15px}.authors{font-size:16px;gap:4px 14px}.navlinks{gap:18px}.links a{padding:9px 14px}
 .reading{display:block}.reading p:first-of-type{margin-top:14px}
-p{font-size:16px}.split{gap:26px}
+p{font-size:16px}
 }
 @media(max-width:730px){
-.tasks,.split,#reliability{grid-template-columns:minmax(0,1fr)}.split figure{max-width:465px;margin:auto}
+.tasks,.figure-pair{grid-template-columns:minmax(0,1fr)}
+.figure-pair{margin:22px 0}
+.figure-pair figure{max-width:490px;margin:auto}
+#fig-6 figcaption{text-align:left;text-wrap:initial}
 .tasks{margin-top:24px}.tasks article{padding-top:12px}
 .links{gap:6px}.links a{font-size:12px;padding:8px 11px}
 .navlinks{gap:12px;font-size:12px}.wordmark{font-size:16px;gap:4px}
@@ -141,17 +146,22 @@ section{padding:30px 0}.btn{padding:8px 11px;font-size:13px}pre{font-size:12px}
 <article><h3>Task coordination</h3><p>When a user prioritizes another task during execution, the agent should retain the interrupted task's requirements and progress, complete the prioritized task, and then resume and finish the interrupted task without further reminders.</p></article>
 </div>
 </section>
-<section class="split" id="data">
-<div><h2>Data Construction</h2>
+<section id="data">
+<h2>Data Construction</h2>
 <p>We build on tasks from WebArena-Verified, AndroidWorld, and OSWorld-Verified across web, mobile, and desktop environments, respectively. We retain their task contexts and evaluators, and introduce user messages, controlled changes to interface states or task information, and task interruptions to construct interaction scenarios.</p>
-<p>We construct user messages around ongoing GUI tasks, grounding each message in the current execution context. Progress inquiries and acknowledgments share the same task context but differ in whether a response is expected.</p>
-<p>We construct paired conditions that vary whether interaction is needed while preserving the surrounding task context.</p>
-<p>We pair tasks that each model has completed independently, so that coordination is assessed on work within its demonstrated execution capability. Each pair preserves the data and requirements of both tasks.</p>
-</div>
+<div class="figure-pair">
 <figure id="fig-3">
 <a href="assets/dataset_distribution.pdf" aria-label="Figure 3 · PDF"><img src="assets/dataset_distribution.png" width="1520" height="1552" alt="Composition of DuplexGUI across five interaction tasks, showing instance counts and representative scenarios" loading="lazy"></a>
 <figcaption><a href="assets/dataset_distribution.pdf">Figure 3.</a> Composition of DuplexGUI across five interaction tasks, showing instance counts and representative scenarios. The benchmark comprises 2,831 fixed interaction instances and model-specific coordination episodes.</figcaption>
 </figure>
+<figure id="fig-4">
+<a href="assets/capability_radar.pdf" aria-label="Figure 4 · PDF"><img src="assets/capability_radar.png" width="1520" height="1419" alt="Capability profiles on DuplexGUI" loading="lazy"></a>
+<figcaption><a href="assets/capability_radar.pdf">Figure 4.</a> Capability profiles on DuplexGUI. Panels (a–c) compare platforms. Panel (d) shows duplex response and silence decisions.</figcaption>
+</figure>
+</div>
+<p>We construct user messages around ongoing GUI tasks, grounding each message in the current execution context. Progress inquiries and acknowledgments share the same task context but differ in whether a response is expected.</p>
+<p>We construct paired conditions that vary whether interaction is needed while preserving the surrounding task context.</p>
+<p>We pair tasks that each model has completed independently, so that coordination is assessed on work within its demonstrated execution capability. Each pair preserves the data and requirements of both tasks.</p>
 </section>
 <section id="results">
 <div class="between"><h2>Main Results</h2><a class="btn" download href="results.csv">Table 1 · CSV ↓</a></div>
@@ -174,15 +184,10 @@ section{padding:30px 0}.btn{padding:8px 11px;font-size:13px}pre{font-size:12px}
 </div>
 <p class="note"><b>Table 1.</b> Results on DuplexGUI aggregated across web, mobile, and desktop environments. Update execution and cancellation report joint success as in Table 2. Scores are reported as percentages, with darker shading indicating higher scores within each column. Platform-level results and sample counts are provided in Appendix D.1.</p>
 </div>
-<div class="split finding">
-<div><h3>Responsiveness</h3>
+<div class="finding">
+<h3>Responsiveness</h3>
 <p>Interaction control reveals both missed replies and unnecessary responses. In Table 1, GUI-Owl and MAI-UI frequently remain silent but miss messages requiring replies, while UI-Venus-2 achieves a better balance between the two behaviors. Collaborative systems readily respond but also produce unnecessary replies to acknowledgments. These contrasting patterns show why response and silence must be assessed together. Neither frequent replies nor continued execution alone establishes appropriate handling of incoming messages.</p>
 <p>Correctly understanding a user update does not ensure that execution follows it. Table 3 shows that Gander and Realtime-Venus often fail to complete updated tasks even when their frontends correctly interpret the revised intent. Valid cancellation requests likewise do not consistently produce state restoration. These results locate part of the difficulty after request interpretation, where the revised instruction must govern ongoing GUI execution.</p>
-</div>
-<figure id="fig-4">
-<a href="assets/capability_radar.pdf" aria-label="Figure 4 · PDF"><img src="assets/capability_radar.png" width="1520" height="1419" alt="Capability profiles on DuplexGUI" loading="lazy"></a>
-<figcaption><a href="assets/capability_radar.pdf">Figure 4.</a> Capability profiles on DuplexGUI. Panels (a–c) compare platforms. Panel (d) shows duplex response and silence decisions.</figcaption>
-</figure>
 </div>
 <div class="finding">
 <h3>Proactivity</h3>
@@ -198,14 +203,13 @@ section{padding:30px 0}.btn{padding:8px 11px;font-size:13px}pre{font-size:12px}
 <p>Changing task priorities exposes failures in execution order and task resumption even for tasks agents can complete independently. Table 2 and the recorded trajectories reveal both types of failure. MAI-UI can complete both tasks while continuing the original task before addressing the new priority. Qwen3.5 and UI-Venus-2 sometimes complete the prioritized task and return to the original workspace without finishing the remaining work. Workspace transitions alone therefore do not establish successful resumption. Priority adherence and task resumption remain distinct weaknesses in controlling execution order and tracking unfinished work.</p>
 </div>
 </section>
-<section class="split" id="reliability">
-<div><h2>Evaluation Reliability</h2>
-<p>Figure 6 shows a positive correlation between automatic and human scores. Correlations assess model-level consistency, while individual agreement evaluates response correctness. These complementary checks support cross-architecture analysis.</p>
-</div>
+<section id="reliability">
+<h2>Evaluation Reliability</h2>
 <figure id="fig-6">
 <a href="assets/human_alignment.pdf" aria-label="Figure 6 · PDF"><img src="assets/human_alignment.png" width="1520" height="1501" alt="Human judgment agreement" loading="lazy"></a>
 <figcaption><a href="assets/human_alignment.pdf">Figure 6.</a> Human judgment agreement. Model–platform pass rates across Web, Mobile, and Desktop, with least-squares fits and Pearson ρ. Response-level agreement appears in Appendix E.1.</figcaption>
 </figure>
+<p>Figure 6 shows a positive correlation between automatic and human scores. Correlations assess model-level consistency, while individual agreement evaluates response correctness. These complementary checks support cross-architecture analysis.</p>
 </section>
 <section id="latency" class="reading">
 <h2>Interaction Latency</h2>
